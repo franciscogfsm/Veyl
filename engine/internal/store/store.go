@@ -1,9 +1,11 @@
-// Package store persists Veyl state. Two implementations: Memory (self-host, dev, tests)
-// and Supabase (PostgREST over HTTPS with the service role key, server-side only).
+// Package store persists Veyl state. Two implementations: SQLite (production, embedded)
+// and Memory (simulator, tests). Callers depend only on the Store interface, so a
+// PostgreSQL implementation can be added without touching the engine or API.
 package store
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -12,7 +14,26 @@ import (
 	"github.com/franciscogfsm/Veyl/engine/internal/model"
 )
 
-var ErrNotFound = errors.New("not found")
+var (
+	ErrNotFound = errors.New("not found")
+	ErrConflict = errors.New("already exists")
+)
+
+// User is a dashboard account. PasswordHash is an argon2id PHC string.
+type User struct {
+	ID           string
+	Email        string
+	PasswordHash string
+	CreatedAt    time.Time
+}
+
+// Session is a sign-in. Only the SHA-256 of the bearer token is stored.
+type Session struct {
+	TokenHash string
+	UserID    string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
 
 // Connection is an authorization to a provider account. Secret is sealed (AES-GCM).
 type Connection struct {
@@ -56,8 +77,19 @@ type Store interface {
 	ListMitigations() ([]model.Mitigation, error)
 	PutAudit(audit.Entry) error
 
+	LastAudit() (seq int64, hash string, err error) // resume the hash chain after restart
+
+	// CreateUser atomically creates the user, a personal tenant and an owner membership.
+	CreateUser(u User, tenantID, tenantName string) error
+	UserByEmail(email string) (User, error)
+	PutSession(Session) error
+	SessionUser(tokenHash string, now time.Time) (userID string, err error)
+	DeleteSession(tokenHash string) error
+
 	Memberships(userID string) ([]string, error)
 	DeleteTenantData(tenant string) error
+	Ping() error
+	Close() error
 }
 
 type Memory struct {
@@ -67,12 +99,14 @@ type Memory struct {
 	incs  map[string]model.Incident
 	mits  map[string]model.Mitigation
 	aud   []audit.Entry
-	Users map[string][]string // userID -> tenants (self-host: static)
+	users map[string]User     // email -> user
+	sess  map[string]Session  // token hash -> session
+	Users map[string][]string // userID -> tenants
 }
 
 func NewMemory() *Memory {
 	return &Memory{conns: map[string]Connection{}, projs: map[string]Project{}, incs: map[string]model.Incident{},
-		mits: map[string]model.Mitigation{}, Users: map[string][]string{}}
+		mits: map[string]model.Mitigation{}, users: map[string]User{}, sess: map[string]Session{}, Users: map[string][]string{}}
 }
 
 func (m *Memory) PutConnection(c Connection) error {
@@ -181,6 +215,64 @@ func (m *Memory) PutAudit(e audit.Entry) error {
 	return nil
 }
 
+func (m *Memory) LastAudit() (int64, string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.aud) == 0 {
+		return 0, "", nil
+	}
+	e := m.aud[len(m.aud)-1]
+	return e.Seq, e.Hash, nil
+}
+
+func (m *Memory) CreateUser(u User, tenantID, _ string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.users[u.Email]; ok {
+		return ErrConflict
+	}
+	m.users[u.Email] = u
+	m.Users[u.ID] = []string{tenantID}
+	return nil
+}
+
+func (m *Memory) UserByEmail(email string) (User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[email]
+	if !ok {
+		return User{}, ErrNotFound
+	}
+	return u, nil
+}
+
+func (m *Memory) PutSession(x Session) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sess[x.TokenHash] = x
+	return nil
+}
+
+func (m *Memory) SessionUser(h string, now time.Time) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	x, ok := m.sess[h]
+	if !ok || !now.Before(x.ExpiresAt) {
+		return "", ErrNotFound
+	}
+	return x.UserID, nil
+}
+
+func (m *Memory) DeleteSession(h string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.sess, h)
+	return nil
+}
+
+func (m *Memory) Ping() error  { return nil }
+func (m *Memory) Close() error { return nil }
+
 func (m *Memory) Memberships(userID string) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -208,6 +300,18 @@ func (m *Memory) DeleteTenantData(tenant string) error {
 	for k, v := range m.mits {
 		if v.TenantID == tenant {
 			delete(m.mits, k)
+		}
+	}
+	for id, ts := range m.Users {
+		if ts = slices.DeleteFunc(ts, func(t string) bool { return t == tenant }); len(ts) == 0 {
+			delete(m.Users, id)
+			for e, u := range m.users {
+				if u.ID == id {
+					delete(m.users, e)
+				}
+			}
+		} else {
+			m.Users[id] = ts
 		}
 	}
 	return nil

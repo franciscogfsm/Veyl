@@ -1,11 +1,7 @@
-# Automatic HTTPS via Let's Encrypt.
-{$VEYL_DOMAIN} {
-	encode zstd gzip
-	reverse_proxy web:3000
-}
-
+# Automatic HTTPS (Let's Encrypt) for the engine API. The dashboard is on Vercel.
 {$VEYL_API_DOMAIN} {
 	encode zstd gzip
+	header -Server
 	reverse_proxy engine:8080 {
 		flush_interval -1 # Server-Sent Events for Live Activity
 	}

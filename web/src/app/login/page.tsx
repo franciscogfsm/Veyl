@@ -1,33 +1,38 @@
 "use client";
 
-import { ArrowLeft, Mail, Server } from "lucide-react";
+import { ArrowLeft, LogIn, Server } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatedMark } from "@/components/brand/logo";
 import { Button, Glass } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
-import { setSelfHostedToken, supabase } from "@/lib/auth";
+import { authenticate, setSelfHostedToken, signupEnabled } from "@/lib/auth";
 import { API } from "@/lib/console";
 
 export default function Login() {
   const router = useRouter();
   const toast = useToast();
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [token, setToken] = useState("");
-  const [sent, setSent] = useState(false);
+  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [canSignup, setCanSignup] = useState(false);
   const [busy, setBusy] = useState(false);
-  const sb = supabase();
+  useEffect(() => { signupEnabled().then(setCanSignup); }, []);
   const next = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") ?? "/app" : "/app";
   const safeNext = next.startsWith("/app") ? next : "/app"; // never redirect off-site
 
-  const magic = async () => {
-    if (!sb) return;
+  const submit = async () => {
     setBusy(true);
-    const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${window.location.origin}${safeNext}` } });
-    setBusy(false);
-    if (error) toast({ title: "Could not send link", body: error.message, tone: "danger" });
-    else setSent(true);
+    try {
+      await authenticate(mode, email, password);
+      router.replace(safeNext);
+    } catch (e) {
+      toast({ title: mode === "login" ? "Cannot sign in" : "Cannot create account", body: e instanceof Error ? e.message : `Cannot reach ${API}`, tone: "danger" });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const selfHosted = async () => {
@@ -54,19 +59,19 @@ export default function Login() {
           <p className="mt-1.5 text-[13px] text-fg-3">Then connect Vercel. Shadow Mode starts read-only.</p>
         </div>
         <Glass className="space-y-5 p-6">
-          {sb ? (
-            sent ? (
-              <p className="text-center text-[13px] text-fg-2">Check {email} for a sign-in link.</p>
-            ) : (
-              <form onSubmit={(e) => { e.preventDefault(); magic(); }} className="space-y-3">
-                <label className="block text-[12px] text-fg-3" htmlFor="email">Work email</label>
-                <input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="h-10 w-full rounded-[10px] bg-transparent px-3 text-[13.5px] ring-1 ring-line-2 outline-none focus:ring-steel" />
-                <Button type="submit" variant="primary" className="w-full" disabled={busy}><Mail className="size-3.5" /> Email me a link</Button>
-              </form>
-            )
-          ) : (
-            <p className="text-[12.5px] leading-relaxed text-fg-3">Hosted sign-in is not configured on this deployment (no Supabase URL). Use your self-hosted engine&apos;s admin token below.</p>
-          )}
+          <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="space-y-3">
+            <label className="block text-[12px] text-fg-3" htmlFor="email">Email</label>
+            <input id="email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-10 w-full rounded-[10px] bg-transparent px-3 text-[13.5px] ring-1 ring-line-2 outline-none focus:ring-steel" />
+            <label className="block text-[12px] text-fg-3" htmlFor="password">Password</label>
+            <input id="password" type="password" required minLength={mode === "signup" ? 12 : undefined} maxLength={128} autoComplete={mode === "signup" ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} className="h-10 w-full rounded-[10px] bg-transparent px-3 text-[13.5px] ring-1 ring-line-2 outline-none focus:ring-steel" />
+            {mode === "signup" && <p className="text-[11.5px] text-fg-3">At least 12 characters. A passphrase works well.</p>}
+            <Button type="submit" variant="primary" className="w-full" disabled={busy}><LogIn className="size-3.5" /> {mode === "login" ? "Sign in" : "Create account"}</Button>
+            {canSignup && (
+              <button type="button" onClick={() => setMode(mode === "login" ? "signup" : "login")} className="w-full text-center text-[12.5px] text-fg-3 hover:text-fg">
+                {mode === "login" ? "New here? Create an account" : "Have an account? Sign in"}
+              </button>
+            )}
+          </form>
           <div className="border-t border-line pt-5">
             <form onSubmit={(e) => { e.preventDefault(); selfHosted(); }} className="space-y-3">
               <label className="flex items-center gap-1.5 text-[12px] text-fg-3" htmlFor="tok"><Server className="size-3.5" /> Self-hosted engine token</label>

@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Mark } from "@/components/brand/logo";
 import { ConfidenceDial, Constellation, DeltaFlow } from "@/components/charts/charts";
 import { deltaFlows } from "@/components/console/screens/overview";
-import { GITHUB } from "@/components/landing/hero";
+import { FAQS, GITHUB } from "@/lib/site";
 import { Badge, ButtonLink, Glass, Num, cx } from "@/components/ui/primitives";
 import { fam } from "@/lib/format";
 import type { DemoDataset, Incident } from "@/lib/types";
@@ -274,13 +274,20 @@ export function Limitations() {
 
 /* ---------------- Open source ---------------- */
 
-const CLONE = [`git clone ${GITHUB} && cd ${GITHUB.split("/").pop()}`, "cp .env.example .env", "docker compose up -d"];
+const CLONE = [
+  `git clone ${GITHUB} && cd ${GITHUB.split("/").pop()}`,
+  "cp .env.example .env",
+  "docker compose build engine",
+  'echo "$(docker compose run --rm engine keygen)" >> .env',
+  'echo "VEYL_ADMIN_TOKEN=$(openssl rand -hex 32)" >> .env',
+  "docker compose up -d",
+];
 
 export function OpenSource() {
   const items: [typeof Code2, string, string, string][] = [
     [Scale, "Apache-2.0", "Use it, fork it, run it commercially. The engine and the dashboard are both in the repository.", `${GITHUB}/blob/main/LICENSE`],
     [Code2, "Read the detection logic", "Every score, signal and threshold is plain Go you can audit before granting Veyl any access.", `${GITHUB}/tree/main/engine/internal/detect`],
-    [Container, "Self-host anywhere", "One Go binary plus the dashboard, with Docker Compose. Your credentials stay on your infrastructure.", `${GITHUB}/blob/main/deploy/oracle-cloud.md`],
+    [Container, "Self-host anywhere", "One Go binary with embedded SQLite, deployed with Docker Compose on a 1 GB VM. Your credentials stay on your infrastructure.", `${GITHUB}/blob/main/deploy/vps.md`],
     [GitPullRequest, "Built in the open", "Issues, discussions and pull requests are welcome. Security reports go through responsible disclosure.", `${GITHUB}/blob/main/CONTRIBUTING.md`],
   ];
   return (
@@ -314,7 +321,7 @@ export function OpenSource() {
 
 export function Pricing() {
   const tiers = [
-    { name: "Open source", price: "Free", sub: "Self-host forever", items: ["Full engine and dashboard", "Docker Compose on any Linux VM", "Oracle Cloud Always Free guide", "Apache-2.0"], cta: ["View on GitHub", GITHUB] },
+    { name: "Open source", price: "Free", sub: "Self-host forever", items: ["Full engine and dashboard", "Docker Compose on any Linux VM", "Runs on a 1 GB VM", "Apache-2.0"], cta: ["View on GitHub", GITHUB] },
     { name: "Hosted Shadow", price: "Free", sub: "Evaluate without risk", items: ["1 Vercel project", "Read-only + log-only sensors", "Protection Delta & Attack Replay", "7-day retention"], cta: ["Connect Vercel", "/login?next=/app/connect"], primary: true },
     { name: "Pro", price: "Early access", sub: "When the delta is proven", items: ["Approval & Enforce modes", "Native guards", "Multiple projects & teammates", "90-day retention"], cta: ["Join early access", `${GITHUB}/discussions`] },
   ];
@@ -338,16 +345,6 @@ export function Pricing() {
 }
 
 /* ---------------- FAQ ---------------- */
-
-const FAQS: [string, string][] = [
-  ["Does Veyl sit in front of my app?", "No. There is no proxy, middleware, DNS change or SDK. Veyl reads the Vercel Firewall API and, only if you authorize it, writes native firewall rules. Your traffic never reaches Veyl."],
-  ["Will it block ChatGPT, Claude or Googlebot?", "Not for being AI. Veyl scores behaviour, not identity. In the benchmark, AI assistants, an AI training crawler and search crawlers never reached medium confidence."],
-  ["What happens if Veyl goes down?", "Your app is unaffected. Guards (native persistent actions) keep working and expire on Vercel's side. IP-list mitigations stay until Veyl reconciles, which is why they are temporary, capped and visible in your Vercel dashboard."],
-  ["Does it cost anything on my Vercel bill?", "Veyl uses free endpoints and free rule types: log and deny custom rules. It never enables rate limiting, managed rulesets or Observability Plus."],
-  ["Which Vercel plans work?", "Any plan with firewall API access. Hobby allows 3 custom rules, so Veyl merges sensor families to fit. Persistent actions need Pro or Enterprise."],
-  ["How is this different from a WAF?", "Vercel's WAF evaluates each request on its own. Veyl correlates outcomes across time, sources and sites (breadth, persistence, adaptation, coordination) and feeds the result back into that same WAF."],
-  ["Can I self-host?", "Yes. One Go binary plus the dashboard, with Docker Compose. A guide covers Oracle Cloud's Always Free ARM tier."],
-];
 
 export function FAQ() {
   const [open, setOpen] = useState<number | null>(0);

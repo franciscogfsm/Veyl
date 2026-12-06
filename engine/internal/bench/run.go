@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/franciscogfsm/Veyl/engine/internal/audit"
+	"github.com/franciscogfsm/Veyl/engine/internal/crawlers"
 	"github.com/franciscogfsm/Veyl/engine/internal/delta"
 	"github.com/franciscogfsm/Veyl/engine/internal/engine"
 	"github.com/franciscogfsm/Veyl/engine/internal/model"
@@ -21,21 +22,24 @@ import (
 )
 
 type Config struct {
-	Seed      uint64
-	Minutes   int
-	Mode      model.Mode
-	Sensors   bool
-	PollEvery int // minutes between polls
-	Sim       sim.Options
-	Allowlist []string
-	Guards    []string // families promoted to native guard rules at start (1h persistent action)
-	OutageAt  int      // minute Veyl stops polling/reconciling (0 = no outage)
-	OutageFor int      // outage length in minutes
+	Seed          uint64
+	Minutes       int
+	Mode          model.Mode
+	Sensors       bool
+	PollEvery     int // minutes between polls
+	Sim           sim.Options
+	Allowlist     []string
+	Guards        []string    // families promoted to native guard rules at start
+	GuardDuration string      // "request" (deny only) or a persistent-action window; default 1h
+	OutageAt      int         // minute Veyl stops polling/reconciling (0 = no outage)
+	OutageFor     int         // outage length in minutes
+	Actors        []sim.Actor // population; nil = the reference scenario (sim.Scenario)
+	Profile       sim.Profile // plan and customer rules
 }
 
 func DefaultConfig() Config {
 	return Config{Seed: 7, Minutes: 130, Mode: model.ModeShadow, Sensors: true, PollEvery: 1, Sim: sim.DefaultOptions(),
-		Allowlist: []string{"198.51.100.0/24"}}
+		Allowlist: []string{"198.51.100.0/24"}, Profile: sim.Profile{Plan: "pro", ScannerRule: true, WPRule: true}}
 }
 
 // ActorResult scores one synthetic actor.
@@ -49,6 +53,7 @@ type ActorResult struct {
 	DeniedSystem   int64  `json:"deniedSystem"`
 	DeniedCustomer int64  `json:"deniedCustomer"`
 	DeniedVeyl     int64  `json:"deniedVeyl"`
+	Collateral     int64  `json:"collateral"` // Veyl-denied requests that were not probes
 	// Vercel alone: did the native firewall stop all malicious activity after its first block?
 	VercelCaught   bool          `json:"vercelCaught"`
 	VercelFull     bool          `json:"vercelFull"`
@@ -94,27 +99,53 @@ const ProjectID = "prj_demo"
 func Run(ctx context.Context, cfg Config) (*Result, *engine.Engine, error) {
 	start := time.Date(2026, 11, 18, 14, 0, 0, 0, time.UTC)
 	srv := sim.NewServer(cfg.Sim, start, cfg.Seed)
-	actors := sim.Scenario(cfg.Seed, 1)
-	srv.AddProject(ProjectID, "acme-storefront.vercel.app", actors)
+	actors := cfg.Actors
+	if actors == nil {
+		actors = sim.Scenario(cfg.Seed, 1)
+	}
+	srv.AddProjectProfile(ProjectID, "acme-storefront.vercel.app", actors, cfg.Profile)
+	plan := cfg.Profile.Plan
+	if plan == "" {
+		plan = "pro"
+	}
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
 	eng := engine.New(engine.DefaultOptions(), store.NewMemory(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	eng.Now = srv.Clock
+	eng.Crawlers = crawlers.Static(sim.CrawlerRanges)
 	tok := func(context.Context) (string, error) { return "synthetic-token", nil }
 	read := vercel.New(ts.URL, ts.Client(), tok, "")
 	write := vercel.New(ts.URL, ts.Client(), tok, "")
 	read.MaxRetries, write.MaxRetries = 2, 2
+	noWait := func(context.Context, time.Duration) error { return nil } // simulated time: retries don't sleep
+	read.Wait, write.Wait = noWait, noWait
 	rec := store.Project{ID: ProjectID, TenantID: "tnt_demo", ProviderProjectID: ProjectID, Name: "acme-storefront",
-		Plan: "pro", Mode: model.ModeShadow, Allowlist: cfg.Allowlist, CreatedAt: start}
+		Plan: plan, Mode: model.ModeShadow, Allowlist: cfg.Allowlist, CreatedAt: start}
 	eng.AddProject(rec, read, write)
 	if cfg.Sensors {
-		if _, err := eng.Mit.InstallSensors(ctx, ProjectID, "bench", nil); err != nil {
+		var err error
+		for range 5 { // the operator retries a setup step that hit a simulated outage
+			if _, err = eng.Mit.InstallSensors(ctx, ProjectID, "bench", nil); err == nil {
+				break
+			}
+		}
+		if err != nil {
 			return nil, nil, fmt.Errorf("install sensors: %w", err)
 		}
 	}
 	for _, g := range cfg.Guards {
-		if _, err := eng.Mit.PromoteGuard(ctx, ProjectID, g, "1h", "bench"); err != nil {
+		d := cfg.GuardDuration
+		if d == "" {
+			d = "1h"
+		}
+		var err error
+		for range 5 { // same operator retry as sensor installation
+			if _, err = eng.Mit.PromoteGuard(ctx, ProjectID, g, d, "bench"); err == nil {
+				break
+			}
+		}
+		if err != nil {
 			return nil, nil, fmt.Errorf("promote guard: %w", err)
 		}
 	}
@@ -185,8 +216,8 @@ func Run(ctx context.Context, cfg Config) (*Result, *engine.Engine, error) {
 	p := srv.Projects[ProjectID]
 	for _, a := range actors {
 		t := p.Truth[a.IP]
-		ar := ActorResult{IP: a.IP, Kind: a.Kind, ShouldMitigate: a.ShouldMitigate(), Authorized: a.Authorized, Total: t.Total, Allowed: t.Allowed,
-			DeniedSystem: t.DeniedBy["system"], DeniedCustomer: t.DeniedBy["customer"], DeniedVeyl: t.DeniedBy["veyl"]}
+		ar := ActorResult{IP: a.IP, Kind: a.Kind, ShouldMitigate: a.ShouldMitigate() && t.Total > 0, Authorized: a.Authorized, Total: t.Total, Allowed: t.Allowed,
+			DeniedSystem: t.DeniedBy["system"], DeniedCustomer: t.DeniedBy["customer"], DeniedVeyl: t.DeniedBy["veyl"], Collateral: t.CollateralVeyl}
 		ar.VercelCaught = t.DeniedBy["system"]+t.DeniedBy["customer"] > 0
 		ar.VercelFull = ar.VercelCaught && t.Allowed == 0
 		if inc, ok := byIP[a.IP]; ok {
@@ -226,8 +257,7 @@ type Score struct {
 func ScoreOf(r *Result) Score {
 	var s Score
 	for _, a := range r.Actors {
-		// Veyl "acts" by recommending (shadow/approval) or by enforcing (IP rule or guard).
-		flagged := a.Recommended || a.DeniedVeyl > 0
+		flagged := Flagged(a)
 		if a.ShouldMitigate {
 			s.Positives++
 			if a.VercelFull {
@@ -262,6 +292,16 @@ func ScoreOf(r *Result) Score {
 		s.Recall = float64(s.TP) / float64(s.TP+s.FN)
 	}
 	return s
+}
+
+// Flagged: Veyl acted against the actor. For attackers any recommendation or denial
+// counts. For benign actors only harm counts: a recommendation, or a real page denied.
+// Denying a benign crawler's request to /.env (followed from a spam link) is not harm.
+func Flagged(a ActorResult) bool {
+	if a.ShouldMitigate {
+		return a.Recommended || a.DeniedVeyl > 0
+	}
+	return a.Recommended || a.Collateral > 0
 }
 
 // staleIPs counts IPs still present in an active provider rule after their mitigation expired.

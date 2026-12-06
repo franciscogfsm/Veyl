@@ -2,7 +2,7 @@
 
 > **All results come from synthetic traffic against a simulated provider** (`engine/internal/sim`). They measure the detection and mitigation logic under a modeled firewall. They are not measurements of real Vercel traffic, and they make no claim about production precision or capacity.
 
-Generated 2026-12-06T17:29:49Z · go1.27.4 · 20 CPUs · windows/amd64
+Generated 2026-12-06T21:41:39Z · go1.27.4 · 20 CPUs · windows/amd64
 
 Reproduce: `cd engine && go run ./cmd/veyl-bench`
 
@@ -17,8 +17,8 @@ Positives are synthetic actors that should be mitigated (malicious and not custo
 | enforce / sensors + IP rule | 10/50 | 45/50 | 1.00 | 0.88 | 13.2 (min 13.0, max 13.3) | 13.9 (min 13.9, max 14.2) | 0 | 77 | 0 |
 | guards (persistent actions) / sensors | 10/50 | 50/50 | 1.00 | 1.00 | n/a | 11.7 (min 11.7, max 11.9) | 0 | 74 | 0 |
 | telemetry delay 5 min / sensors | 10/50 | 45/50 | 1.00 | 0.88 | 17.2 (min 17.0, max 17.3) | n/a | 0 | 72 | 0 |
-| provider 20% error rate / sensors | 10/50 | 45/50 | 1.00 | 0.88 | 13.4 (min 13.1, max 13.6) | n/a | 0 | 92 | 0 |
-| enforce + 90 min Veyl outage | 10/50 | 45/50 | 1.00 | 0.88 | 13.2 (min 13.0, max 13.3) | 13.9 (min 13.9, max 14.2) | 0 | 47 | 2240 |
+| provider 20% error rate / sensors | 10/50 | 45/50 | 1.00 | 0.88 | 13.6 (min 13.1, max 13.8) | n/a | 0 | 91 | 0 |
+| enforce + 90 min Veyl outage | 10/50 | 45/50 | 1.00 | 0.88 | 13.2 (min 13.0, max 13.3) | 13.9 (min 13.9, max 14.2) | 0 | 46 | 2358 |
 | guards + 90 min Veyl outage | 10/50 | 50/50 | 1.00 | 1.00 | n/a | 11.7 (min 11.7, max 11.9) | 0 | 46 | 0 |
 
 Missed actor kinds per scenario (false negatives):
@@ -32,7 +32,7 @@ Missed actor kinds per scenario (false negatives):
 - **enforce + 90 min Veyl outage**: missed [low_and_slow], false positives []
 - **guards + 90 min Veyl outage**: missed [], false positives []
 
-Rule capacity with sensors: 9 of 40 custom rules (2 pre-existing customer rules + Veyl sensors).
+Rule capacity with sensors: 12 of 40 custom rules (2 pre-existing customer rules + Veyl sensors).
 
 ### Reading the outage rows
 
@@ -44,8 +44,8 @@ Measures `detect.Process` alone: normalized observations in, incidents out. Excl
 
 | Projects | Simulated minutes | Observations | Mean time per project-poll | Observations/s | Engine heap (MB) | Tracked sources | API calls / project-hour (schedule) |
 |---|---|---|---|---|---|---|---|
-| 100 | 30 | 12941 | 7.9 µs | 546098 | 3.0 | 1199 | 66 |
-| 1000 | 30 | 129301 | 6.6 µs | 648336 | 33.3 | 12186 | 66 |
-| 10000 | 30 | 1292405 | 7.7 µs | 557952 | 332.2 | 121550 | 66 |
+| 100 | 30 | 12941 | 10.4 µs | 415372 | 3.3 | 1199 | 66 |
+| 1000 | 30 | 129301 | 11.6 µs | 372631 | 33.5 | 12186 | 66 |
+| 10000 | 30 | 1292405 | 10.5 µs | 409742 | 334.3 | 121550 | 66 |
 
 Veyl's work scales with the number of **protected projects and firewall aggregate rows**, not with customer HTTP request volume. A project serving a million requests per second produces the same number of API calls per poll as an idle one. Only the number of matched (source, rule) rows differs.

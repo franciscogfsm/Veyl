@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -55,12 +56,67 @@ type sourceState struct {
 type projectState struct {
 	tenant     string
 	sources    map[string]*sourceState
-	fps        map[string]map[string]time.Time // fingerprint -> source -> last seen
-	notFound   ewma                            // mean per-source 404 count, for relative volume
+	fps        map[string]*fpGroup  // fingerprint -> sources last seen with it
+	surge      map[string]time.Time // source -> first dense high-precision probe (swarm timing)
+	surgeMin   map[int64]int        // unix minute -> surge entries starting in it (O(1) swarm counts)
+	highs      map[string]bool      // candidates at high confidence (verified live at use)
+	notFound   ewma                 // mean per-source 404 count, for relative volume
 	coverage   model.Coverage
 	allowlist  func(ip string) bool
 	suppressed map[string]time.Time // source -> until (labelled legitimate)
 	stats      ProjectStats
+}
+
+type fpGroup struct {
+	fams []string
+	srcs map[string]time.Time
+}
+
+func (p *projectState) setSurge(src string, t time.Time) {
+	if old, ok := p.surge[src]; ok {
+		p.dropSurgeMin(old)
+	}
+	p.surge[src] = t
+	p.surgeMin[t.Unix()/60]++
+}
+
+func (p *projectState) dropSurgeMin(t time.Time) {
+	k := t.Unix() / 60
+	if p.surgeMin[k]--; p.surgeMin[k] <= 0 {
+		delete(p.surgeMin, k)
+	}
+}
+
+// surgeNear counts surge entries after since and within 10 minutes of at.
+// shortcut: minute buckets, exact for minute-aligned windows (Vercel and the simulator); use a sorted index if sub-minute windows appear.
+func (p *projectState) surgeNear(at, since time.Time) int {
+	n, lo := 0, since.Unix()
+	for k := at.Unix()/60 - 10; k <= at.Unix()/60+10; k++ {
+		if k*60 > lo {
+			n += p.surgeMin[k]
+		}
+	}
+	return n
+}
+
+// prune drops correlation state older than the evidence window, once per poll.
+func (p *projectState) prune(since, oldest time.Time) {
+	for o, t := range p.surge {
+		if t.Before(oldest) {
+			delete(p.surge, o)
+			p.dropSurgeMin(t)
+		}
+	}
+	for fp, g := range p.fps {
+		for o, t := range g.srcs {
+			if !t.After(since) {
+				delete(g.srcs, o)
+			}
+		}
+		if len(g.srcs) == 0 {
+			delete(p.fps, fp)
+		}
+	}
 }
 
 // ProjectStats are cumulative provider outcomes, including activity that never became
@@ -92,6 +148,14 @@ type Engine struct {
 	projects map[string]*projectState
 	cross    map[string]map[string]time.Time // source -> project -> last sensor hit
 	crossOld map[string]map[string]time.Time
+	crawler  func(ip string) (string, bool)
+}
+
+// SetCrawlers installs the verified-crawler lookup (published operator IP ranges).
+func (e *Engine) SetCrawlers(f func(ip string) (string, bool)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.crawler = f
 }
 
 func New(cfg Config) *Engine {
@@ -101,7 +165,7 @@ func New(cfg Config) *Engine {
 func (e *Engine) project(tenant, id string) *projectState {
 	p := e.projects[id]
 	if p == nil {
-		p = &projectState{tenant: tenant, sources: map[string]*sourceState{}, fps: map[string]map[string]time.Time{}, suppressed: map[string]time.Time{},
+		p = &projectState{tenant: tenant, sources: map[string]*sourceState{}, fps: map[string]*fpGroup{}, surge: map[string]time.Time{}, surgeMin: map[int64]int{}, highs: map[string]bool{}, suppressed: map[string]time.Time{},
 			stats: ProjectStats{ByKind: map[string]int64{}, mitSrc: map[string]bool{}, senSrc: map[string]bool{}}}
 		e.projects[id] = p
 	}
@@ -166,17 +230,31 @@ func (e *Engine) Process(tenant, projectID string, obs []model.Observation, now 
 			p.notFound.add(float64(c))
 		}
 	}
+	p.prune(now.Add(-e.cfg.Window), now.Add(-2*e.cfg.Window))
+	// Sorted, so correlation between sources in the same poll is reproducible.
+	srcs := make([]string, 0, len(touched))
+	for src := range touched {
+		srcs = append(srcs, src)
+	}
+	sort.Strings(srcs)
 	var changed []model.Incident
-	for src, s := range touched {
-		if inc := e.evaluate(projectID, p, src, s, now); inc != nil {
+	for _, src := range srcs {
+		if inc := e.evaluate(projectID, p, src, touched[src], now); inc != nil {
 			changed = append(changed, clone(inc))
+			if isHigh(inc) {
+				p.highs[src] = true
+			}
 		}
 	}
-	// Close incidents that went quiet.
-	for _, s := range p.sources {
+	// Close incidents that went quiet; refresh the high-confidence candidates.
+	clear(p.highs)
+	for src, s := range p.sources {
 		if s.incident != nil && s.incident.Status == "open" && now.Sub(s.last) > e.cfg.IncidentGap {
 			s.incident.Status = "closed"
 			changed = append(changed, clone(s.incident))
+		}
+		if s.incident != nil && isHigh(s.incident) {
+			p.highs[src] = true
 		}
 	}
 	sort.Slice(changed, func(i, j int) bool { return changed[i].ID < changed[j].ID })
@@ -283,14 +361,30 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 		}
 	}
 	sort.Strings(probe)
+	var promHits, promMax, lookHits int64
+	promRepeated := 0
 	for _, f := range probe {
 		def, ok := sensor.Get(f)
-		w, title := 10.0, "merged sensor families"
+		// A merged rule (small plans) holds only high-precision families; weigh it like the least of them.
+		w, title, precise := 16.0, "merged high-precision families", true
 		if ok {
-			w, title = def.Weight, def.Title
+			w, title, precise = def.Weight, def.Title, def.Promotable
 		}
-		if fam[f] < 2 {
+		switch {
+		case fam[f] < 2:
 			w *= 0.6
+		case precise: // repeated requests for secrets, backups or traversal payloads
+			w *= math.Min(2.5, 1+math.Log2(float64(fam[f]))/4)
+		}
+		if precise {
+			if isLookalike(f) {
+				lookHits += fam[f]
+			}
+			promHits += fam[f]
+			promMax = max(promMax, fam[f])
+			if fam[f] >= 2 {
+				promRepeated++
+			}
 		}
 		sigs = append(sigs, model.Signal{
 			ID: "family:" + f, Class: "content", Weight: w,
@@ -299,12 +393,70 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 			Uncertainty: "A single match can be a misconfigured client or a link checker. Weighted lower below 2 hits.",
 		})
 	}
-	if n := len(probe); n >= 2 {
+	// Generic families (admin panels, API specs, payload-looking searches) are each normal for some
+	// people; several of them from one IP is an office or carrier NAT, not breadth. They count once.
+	nPrecise, nGeneric := 0, 0
+	for _, f := range probe {
+		if isGeneric(f) {
+			nGeneric = 1
+		} else {
+			nPrecise++
+		}
+	}
+	if n := nPrecise + nGeneric; n >= 2 {
 		sigs = append(sigs, model.Signal{
 			ID: "breadth", Class: "breadth", Weight: math.Min(36, 12*float64(n-1)),
 			Observed:    fmt.Sprintf("Probed %d unrelated families within %s: %s.", n, e.cfg.Window, strings.Join(probe, ", ")),
 			Why:         "Humans, search crawlers and AI assistants rarely touch several unrelated probe families. Systematic breadth is characteristic of automated reconnaissance.",
 			Uncertainty: "Customer-authorized scanners behave identically. Add them to the allowlist.",
+		})
+	}
+
+	// A source whose precise hits are all search-term lookalikes needs 10+ (far past what a reader produces),
+	// and not buried under 3x as many ordinary misses (an office NAT full of developers).
+	// Without a 404 sensor (3-rule plans) burial can't be seen, so ask for 15.
+	lookMin := int64(10)
+	if !slices.Contains(p.coverage.Families, "not_found") {
+		lookMin = 15
+	}
+	loneLookalike := promHits > 0 && lookHits == promHits && (promHits < lookMin || 3*lookHits < fam["not_found"])
+
+	// Dense: at least one precise probe per 4 minutes. A crawler following spam links makes a few
+	// such requests spread over its whole crawl; tooling makes them in bursts.
+	dense := promHits > 0 && float64(promHits)*4 >= preciseSpan(s.events, since).Minutes()
+	if !loneLookalike && (promRepeated >= 2 && promHits >= 5 && (dense || promHits >= 8) || promMax >= 10 || fam["secrets"] >= 3) { // secret-file paths are the most precise family
+		sigs = append(sigs, model.Signal{
+			ID: "repetition", Class: "behaviour", Weight: math.Min(30, 10+float64(promHits)/2),
+			Observed:    fmt.Sprintf("%d requests for secret, backup or traversal paths; %d of those families were requested repeatedly.", promHits, promRepeated),
+			Why:         "Legitimate clients, crawlers included, reach such paths at most once by following a bad link. Repeated, varied requests are deliberate.",
+			Uncertainty: "A misconfigured client retrying one bad URL can repeat a single path.",
+		})
+	}
+	// Payloads must outnumber ordinary misses: a person exploring mistypes URLs; tooling testing
+	// endpoints it already found rarely does.
+	if fam["exploit_payload"] >= 3 && fam["auth_failure"] >= 2 && fam["not_found"] <= fam["exploit_payload"] {
+		sigs = append(sigs, model.Signal{
+			ID: "auth_bypass", Class: "behaviour", Weight: 10 + 2*math.Min(7, float64(fam["exploit_payload"])),
+			Observed:    fmt.Sprintf("%d requests carried exploit payloads or unsigned tokens, and %d were refused with 401/403.", fam["exploit_payload"], fam["auth_failure"]),
+			Why:         "Payloads that keep provoking authorization failures are attempts to bypass access control: forged tokens, object-ID guessing, injection into login.",
+			Uncertainty: "A developer testing their own API can produce both. Allowlist them.",
+		})
+	}
+	// 3+ refusals a minute: a NAT accumulates 15 over the window at its background rate; ID walking bursts.
+	if fam["recon_artifacts"] >= 1 && fam["auth_failure"] >= 15 && fam["not_found"] >= 10 && familyRate(s.events, since, "auth_failure") >= 3 {
+		sigs = append(sigs, model.Signal{
+			ID: "api_enumeration", Class: "behaviour", Weight: math.Min(25, 12+float64(fam["auth_failure"]+fam["not_found"])/10),
+			Observed:    fmt.Sprintf("Fetched the API description (%d spec, introspection or source-map requests), then %d refused and %d missing objects.", fam["recon_artifacts"], fam["auth_failure"], fam["not_found"]),
+			Why:         "Reading the API map and then walking object IDs that are refused or absent is enumeration. A broken integration fails the same call; it does not read the spec and spread across IDs.",
+			Uncertainty: "A developer exploring the API with an expired token can look similar. Allowlist them.",
+		})
+	}
+	if fam["auth_failure"] >= 100 && fam["admin_probe"] >= 3 {
+		sigs = append(sigs, model.Signal{
+			ID: "credential_attack", Class: "behaviour", Weight: 30,
+			Observed:    fmt.Sprintf("%d authorization failures together with %d admin or login probes.", fam["auth_failure"], fam["admin_probe"]),
+			Why:         "Hundreds of failed authorizations aimed at admin surfaces indicate password guessing rather than an expired integration token.",
+			Uncertainty: "A broken admin integration can fail repeatedly. Allowlist it if so.",
 		})
 	}
 
@@ -378,42 +530,120 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 			})
 		}
 	}
-	if windows, span := activitySpan(s.events, since); windows >= 3 && span >= 10*time.Minute && len(probe) > 0 {
+	if windows, span := activitySpan(s.events, since); windows >= 3 && span >= 10*time.Minute && nPrecise > 0 {
 		sigs = append(sigs, model.Signal{
-			ID: "sustained", Class: "behaviour", Weight: 6,
+			ID: "sustained", Class: "behaviour", Weight: math.Min(15, 3+float64(windows)), // returning window after window is deliberate
 			Observed:    fmt.Sprintf("Probing continued across %d aggregate windows over %s.", windows, span.Round(time.Minute)),
 			Why:         "Sustained, repeated probing indicates a persistent campaign rather than a one-off request.",
-			Uncertainty: "Weak on its own.",
+			Uncertainty: "Weak on its own. A crawler revisiting a stale link also returns, but rarely to several probe paths.",
 		})
 	}
 
 	// --- correlation ---
-	if len(probe) >= 2 {
+	// Swarm timing: sub-agents on separate proxies each take one vulnerability class, so their
+	// family sets don't overlap. New sources starting dense high-precision probing together do.
+	swarm := 0
+	var mine time.Time // this source's surge start; zero when the swarm check does not apply
+	if first, _ := preciseSpanFrom(s.events, since); dense && promHits >= 3 && !loneLookalike {
+		if _, verified := e.verified(src); !verified {
+			if t, ok := p.surge[src]; !ok || t.Before(since) {
+				p.setSurge(src, first)
+			}
+			mine = p.surge[src]
+			swarm = p.surgeNear(mine, since) - boolInt(mine.Unix()/60*60 > since.Unix()) // minus itself
+		}
+	}
+	// A merged family or a single family is too coarse to fingerprint on its own; it counts once
+	// the source itself has made 5+ high-precision requests (small plans see only 2-3 families).
+	others, fingerprinted := 0, false
+	// Generic families alone (admin, specs, payload-looking searches) never link sources: offices share them.
+	if named := len(probe) - boolInt(fam[sensor.MiscFamily] > 0); nPrecise > 0 && (named >= 2 || promHits >= 5) {
+		fingerprinted = true
 		fp := strings.Join(probe, ",")
 		if s.fp != fp {
 			if old := p.fps[s.fp]; old != nil {
-				delete(old, src)
+				if delete(old.srcs, src); len(old.srcs) == 0 {
+					delete(p.fps, s.fp)
+				}
 			}
 			s.fp = fp
 		}
-		m := p.fps[fp]
-		if m == nil {
-			m = map[string]time.Time{}
-			p.fps[fp] = m
+		g := p.fps[fp]
+		if g == nil {
+			g = &fpGroup{fams: slices.Clone(probe), srcs: map[string]time.Time{}}
+			p.fps[fp] = g
 		}
-		m[src] = now
-		others := 0
-		for o, t := range m {
-			if o != src && t.After(since) {
-				others++
+		g.srcs[src] = now
+		// campaign members each hit a random subset of the operator's families; prune left only in-window entries
+		for _, og := range p.fps {
+			if similarFamilies(probe, og.fams) {
+				others += len(og.srcs)
 			}
 		}
+		others-- // itself
 		if others >= e.cfg.CampaignMin {
 			sigs = append(sigs, model.Signal{
-				ID: "campaign", Class: "correlation", Weight: 12,
-				Observed:    fmt.Sprintf("%d other sources probed the identical family set (%s) in the same window.", others, fp),
-				Why:         "Distributed tooling rotates source IPs to evade per-IP limits. Identical behaviour across sources links them.",
+				ID: "campaign", Class: "correlation", Weight: math.Min(24, 12+2*math.Log2(float64(others)/float64(e.cfg.CampaignMin))), // grows with the botnet
+				Observed:    fmt.Sprintf("%d other sources probed a matching family set (%s) in the same window.", others, fp),
+				Why:         "Distributed tooling rotates source IPs to evade per-IP limits. Overlapping behaviour across sources links them.",
 				Uncertainty: "Popular scanners produce similar fingerprints without coordination.",
+			})
+		}
+	}
+	if others < e.cfg.CampaignMin && swarm >= 2 {
+		sigs = append(sigs, model.Signal{
+			ID: "swarm", Class: "correlation", Weight: math.Min(20, 10+2*float64(swarm-2)),
+			Observed:    fmt.Sprintf("%d other new sources began dense secret, backup, traversal or payload probing within 10 minutes of this one.", swarm),
+			Why:         "Agent swarms give each sub-agent its own proxy and vulnerability class. Their paths differ; their timing does not.",
+			Uncertainty: "Unrelated scanners can start at the same time by chance, more often on a popular site.",
+		})
+	}
+	// linked: how far past the linking threshold the campaign or swarm evidence is (negative = not linked)
+	// Without a 404 sensor a spam-following crawler can't be told apart by its misses: ask for more.
+	minLinked := int64(5)
+	if !slices.Contains(p.coverage.Families, "not_found") {
+		minLinked = 7
+	}
+	// Linked tooling bursts (1+ precise probe per 2 minutes); a crawler meeting spam links is spread thinner.
+	burst := float64(promHits)*2 >= preciseSpan(s.events, since).Minutes()
+	if linked := max(others-e.cfg.CampaignMin, swarm-2); linked >= 0 && promHits >= minLinked && burst && !loneLookalike {
+		sigs = append(sigs, model.Signal{
+			ID: "coordinated", Class: "behaviour", Weight: math.Min(24, 16+2*float64(linked)),
+			Observed:    fmt.Sprintf("This source made %d secret, backup, traversal or payload requests while other linked sources did the same.", promHits),
+			Why:         "Crawlers that follow a bad link make one or two such requests. Several sources each repeating them in the same window are one operator rotating IPs.",
+			Uncertainty: "Shared egress (corporate NAT, a VPN exit) can place unrelated clients behind similar behaviour.",
+		})
+	}
+	// Rotating proxies keep each IP to a few requests. On plans with a 404 sensor, a small source
+	// with dense precise probes, no ordinary misses, linked to sources already proven high, is part
+	// of that operation. Crawlers following spam links always leave 404s behind.
+	if promHits >= 2 && dense && !loneLookalike && fam["not_found"] == 0 && slices.Contains(p.coverage.Families, "not_found") {
+		// Only sources already at high can make this one an accomplice: check those, not every peer.
+		high := 0
+		for o := range p.highs {
+			os := p.sources[o]
+			if o == src || os == nil || os.incident == nil || !isHigh(os.incident) {
+				continue
+			}
+			t, inSurge := p.surge[o]
+			g := p.fps[os.fp]
+			if !mine.IsZero() && inSurge && t.After(since) && t.Sub(mine).Abs() <= 10*time.Minute ||
+				fingerprinted && g != nil && !g.srcs[o].IsZero() && similarFamilies(probe, g.fams) {
+				if high++; high >= 10 {
+					break
+				}
+			}
+		}
+		if high >= 2 {
+			n := fmt.Sprint(high)
+			if high >= 10 {
+				n += "+" // counting stopped
+			}
+			sigs = append(sigs, model.Signal{
+				ID: "accomplice", Class: "behaviour", Weight: 20,
+				Observed:    fmt.Sprintf("Linked to %s sources already at high confidence; this source made %d precise probes and no ordinary 404s.", n, promHits),
+				Why:         "Operators rotate proxies to keep every IP small. A source that only probes, in step with proven attackers, is one of their exits.",
+				Uncertainty: "A legitimate client behind the same egress could be swept in. Allowlist it if so.",
 			})
 		}
 	}
@@ -427,6 +657,41 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 	}
 
 	score, conf := scoreOf(sigs)
+	// Crawl pattern: crawlers and link checkers reach probe-looking URLs by following stale
+	// or spam links. Behavioural evidence (reacting to blocks, password guessing) overrides.
+	// Payloads refused again and again override it from 5 payloads; 3-4 is a developer testing too.
+	if conf.Rank() > model.ConfMedium.Rank() && len(probe) > 0 && !hasAny(sigs, "adaptation", "persistence", "credential_attack", "accomplice", "api_enumeration") &&
+		!(hasSignal(sigs, "auth_bypass") && fam["exploit_payload"] >= 5) {
+		var hits, top int64
+		for _, f := range probe {
+			hits += fam[f]
+			top = max(top, fam[f])
+		}
+		// A handful of probes, or a few more spread thinly over the window (spam links span families by chance).
+		// Without a 404 sensor (3-rule plans) a crawler's surrounding misses are invisible, so thin
+		// probing needs more requests before it can reach high.
+		floor, thin := int64(4), int64(6)
+		if !slices.Contains(p.coverage.Families, "not_found") {
+			floor, thin = 6, 10
+		}
+		// Ten-plus sources bursting the same precise families is a botnet sharing a path list, however few probes
+		// each sends. Its members are mostly probes; a crawler that met the same spam links is mostly misses.
+		massCampaign := others >= 10 && burst && 2*hits >= fam["not_found"]
+		// A single precise probe has no rate, so it never lifts thin probing out of the cap.
+		sparse := !massCampaign && (hits <= floor || hits <= thin && (!burst || promHits < 2) || !hasSignal(sigs, "repetition") && hits <= int64(len(probe))+1 && top < 3)
+		incidental := hits*10 < hits+fam["not_found"] && promHits < 10 // probes under 10% of a 404-heavy source's misses
+		// Payload-looking searches are the only precise evidence: 3-4 is a developer or a security team, not yet an attack.
+		fewLookalikes := loneLookalike && fam["exploit_payload"] < 5
+		if sparse || incidental || fewLookalikes {
+			conf = model.ConfMedium
+			sigs = append(sigs, model.Signal{
+				ID: "crawl_pattern", Class: "context", Weight: 0,
+				Observed:    fmt.Sprintf("%d probe-like requests (at most %d per family) among %d misses.", hits, top, hits+fam["not_found"]),
+				Why:         "Crawlers and link checkers reach probe-looking URLs by following stale or spam links: few, unrepeated, or buried among ordinary 404s. Confidence is capped at medium.",
+				Uncertainty: "A careful attacker making only a handful of requests looks the same; it stays visible for review.",
+			})
+		}
+	}
 	if s.incident == nil && score < e.cfg.IncidentScore {
 		return nil
 	}
@@ -468,15 +733,32 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 	allow := p.allowlist != nil && p.allowlist(src)
 	_, suppressed := p.suppressed[src]
 	inc.Confidence = conf
-	if allow || suppressed || inc.Label == model.LabelLegitimate {
+	if e.crawler != nil {
+		inc.Crawler, _ = e.crawler(src)
+	}
+	if inc.Crawler != "" {
+		// Verified by IP, not by user agent. Crawlers follow links, including spam backlinks to
+		// probe-looking paths; blocking them costs search and AI visibility for no security gain.
+		if conf.Rank() > model.ConfLow.Rank() {
+			inc.Confidence = model.ConfLow
+		}
+		inc.Signals = append(inc.Signals, model.Signal{
+			ID: "verified_crawler", Class: "context", Weight: 0,
+			Observed:    fmt.Sprintf("Source IP is inside %s's published crawler ranges.", inc.Crawler),
+			Why:         "Verified crawlers request whatever is linked, including spam backlinks to probe-looking paths. Confidence is capped at low and mitigation is never recommended.",
+			Uncertainty: "Ranges are fetched from the operator's official list. Activity is still recorded for review.",
+		})
+		inc.Recommend = false
+		inc.RecommendWhy = "Verified crawler (" + inc.Crawler + "). Veyl never blocks verified search or AI crawlers."
+	} else if allow || suppressed || inc.Label == model.LabelLegitimate {
 		inc.Recommend = false
 		inc.RecommendWhy = "Source is allowlisted or was labelled legitimate. No mitigation recommended."
 	} else {
 		inc.Recommend, inc.RecommendWhy = recommend(conf, inc.Delta)
 	}
-	if conf != prevConf {
+	if inc.Confidence != prevConf {
 		appendTimeline(inc, model.TimelineEntry{Kind: model.TLScore, At: s.last, Score: score,
-			Note: fmt.Sprintf("Confidence %s → %s (score %.0f)", orNone(prevConf), conf, score)})
+			Note: fmt.Sprintf("Confidence %s → %s (score %.0f)", orNone(prevConf), inc.Confidence, score)})
 	}
 	for _, sg := range sigs {
 		if (sg.ID == "adaptation" || sg.ID == "persistence") && !timelineHas(inc, sg.ID) {
@@ -528,12 +810,13 @@ func firstProviderMitigation(ev []evt, since time.Time) (time.Time, string, int6
 	return at, rule, n
 }
 
-// activitySpan counts distinct provider aggregation windows (not poll deltas).
+// activitySpan counts distinct provider aggregation windows (not poll deltas) that
+// contain probe-family hits; 404s and 401s alone are not sustained probing.
 func activitySpan(ev []evt, since time.Time) (int, time.Duration) {
 	var first, last time.Time
 	windows := map[time.Time]bool{}
 	for _, x := range ev {
-		if x.kind != model.KindSensor || !x.end.After(since) {
+		if x.kind != model.KindSensor || nonContent[x.family] || !x.end.After(since) {
 			continue
 		}
 		windows[x.start] = true
@@ -548,6 +831,78 @@ func activitySpan(ev []evt, since time.Time) (int, time.Duration) {
 }
 
 // scoreOf caps the score and requires independent evidence for high confidence.
+func isHigh(i *model.Incident) bool { return i.Confidence == model.ConfHigh && i.Crawler == "" }
+
+// familyRate is a family's requests per minute between its first and last window.
+func familyRate(ev []evt, since time.Time, family string) float64 {
+	var first, last time.Time
+	var n int64
+	for _, x := range ev {
+		if x.kind != model.KindSensor || x.family != family || !x.end.After(since) {
+			continue
+		}
+		n += x.count
+		if first.IsZero() || x.start.Before(first) {
+			first = x.start
+		}
+		if x.end.After(last) {
+			last = x.end
+		}
+	}
+	return float64(n) / math.Max(1, last.Sub(first).Minutes())
+}
+
+// isGeneric: families some ordinary users produce (not precise, or a search-term lookalike). The merged rule is precise.
+func isGeneric(f string) bool {
+	d, ok := sensor.Get(f)
+	return ok && (!d.Promotable || d.Lookalike)
+}
+
+func isLookalike(f string) bool { d, ok := sensor.Get(f); return ok && d.Lookalike }
+
+// preciseSpan is the time between the first and last high-precision probe in the window.
+func preciseSpan(ev []evt, since time.Time) time.Duration {
+	first, last := preciseSpanFrom(ev, since)
+	return last.Sub(first)
+}
+
+func (e *Engine) verified(ip string) (string, bool) {
+	if e.crawler == nil {
+		return "", false
+	}
+	return e.crawler(ip)
+}
+
+func preciseSpanFrom(ev []evt, since time.Time) (first, last time.Time) {
+	for _, x := range ev {
+		if x.kind != model.KindSensor || !x.end.After(since) {
+			continue
+		}
+		if f, ok := sensor.Get(x.family); !(ok && f.Promotable || x.family == sensor.MiscFamily) {
+			continue
+		}
+		if first.IsZero() || x.start.Before(first) {
+			first = x.start
+		}
+		if x.end.After(last) {
+			last = x.end
+		}
+	}
+	return first, last
+}
+
+// similarFamilies: probe-family sets that share at least two families (all, for a single-family
+// source) and at least half their union. One shared generic family (admin) does not link sources.
+func similarFamilies(a, b []string) bool {
+	inter := 0
+	for _, x := range a {
+		if slices.Contains(b, x) {
+			inter++
+		}
+	}
+	return inter >= min(2, len(a), len(b)) && inter > 0 && 2*inter >= len(a)+len(b)-inter
+}
+
 func scoreOf(sigs []model.Signal) (float64, model.Confidence) {
 	total := 0.0
 	classes := map[string]bool{}
@@ -559,6 +914,8 @@ func scoreOf(sigs []model.Signal) (float64, model.Confidence) {
 	strong := classes["content"] || classes["behaviour"]
 	switch {
 	case total >= 60 && len(classes) >= 3 && strong:
+		return total, model.ConfHigh
+	case total >= 60 && classes["content"] && hasAny(sigs, "repetition", "auth_bypass"): // repeated precise probing, or payloads refused again and again
 		return total, model.ConfHigh
 	case total >= 35 && len(classes) >= 2:
 		return total, model.ConfMedium
@@ -699,6 +1056,15 @@ func ruleLabel(r string) string {
 	return "rule " + r
 }
 
+func hasAny(s []model.Signal, ids ...string) bool {
+	for _, id := range ids {
+		if hasSignal(s, id) {
+			return true
+		}
+	}
+	return false
+}
+
 func hasSignal(s []model.Signal, id string) bool {
 	for _, x := range s {
 		if x.ID == id {
@@ -830,4 +1196,11 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

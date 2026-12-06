@@ -37,16 +37,20 @@ type Server struct {
 	Store       store.Store
 	Keys        *crypto.Keyring
 	OAuth       *oauth.Flow
-	JWT         *Verifier
 	AdminToken  string // self-host: static bearer token mapped to AdminTenant
 	AdminTenant string
-	AppOrigin   string // dashboard origin for CORS and OAuth return
+	AppOrigin   string // dashboard origins, comma-separated; the first is the OAuth return target
+	AllowSignup bool   // open email/password registration
+	TrustProxy  bool   // behind Caddy: client IP from the proxy-appended X-Forwarded-For
 	VercelAPI   string // override for sim mode
 	VercelHTTP  *http.Client
 	Log         *slog.Logger
 
 	memMu    sync.Mutex
 	memCache map[string]memEntry
+
+	authOnce           sync.Once
+	ipLimit, userLimit *limiter
 }
 
 type memEntry struct {
@@ -63,8 +67,17 @@ type ctxKey struct{}
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.Store.Ping(); err != nil {
+			writeJSON(w, 503, map[string]string{"status": "database unavailable"})
+			return
+		}
+		writeJSON(w, 200, map[string]string{"status": "ok"})
+	})
 	mux.HandleFunc("GET /oauth/vercel/callback", s.oauthCallback)
+	mux.HandleFunc("GET /api/v1/auth/config", s.authConfig)
+	mux.HandleFunc("POST /api/v1/auth/signup", s.signup)
+	mux.HandleFunc("POST /api/v1/auth/login", s.login)
 
 	auth := func(h func(http.ResponseWriter, *http.Request, principal)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -76,6 +89,7 @@ func (s *Server) Handler() http.Handler {
 			h(w, r, p)
 		}
 	}
+	mux.HandleFunc("POST /api/v1/auth/logout", auth(s.logout))
 	mux.HandleFunc("GET /api/v1/me", auth(s.me))
 	mux.HandleFunc("GET /api/v1/overview", auth(s.overview))
 	mux.HandleFunc("GET /api/v1/projects", auth(s.listProjects))
@@ -117,7 +131,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-store")
 		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
-		if o := r.Header.Get("Origin"); o != "" && s.AppOrigin != "" && o == s.AppOrigin {
+		if o := r.Header.Get("Origin"); o != "" && slices.Contains(strings.Split(s.AppOrigin, ","), o) {
 			h.Set("Access-Control-Allow-Origin", o)
 			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Veyl-Tenant")
 			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
@@ -143,14 +157,14 @@ func (s *Server) authenticate(r *http.Request) (principal, error) {
 	if s.AdminToken != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(s.AdminToken)) == 1 {
 		return principal{user: "admin", tenant: s.AdminTenant}, nil
 	}
-	if s.JWT == nil {
-		return principal{}, errors.New("jwt disabled")
+	if !strings.HasPrefix(tok, sessionPfx) || len(tok) > 100 {
+		return principal{}, errors.New("unknown token")
 	}
-	c, err := s.JWT.Verify(tok)
+	user, err := s.Store.SessionUser(tokenHash(tok), time.Now())
 	if err != nil {
 		return principal{}, err
 	}
-	tenants, err := s.memberships(c.Sub)
+	tenants, err := s.memberships(user)
 	if err != nil || len(tenants) == 0 {
 		return principal{}, errors.New("no tenant")
 	}
@@ -161,7 +175,7 @@ func (s *Server) authenticate(r *http.Request) (principal, error) {
 		}
 		t = want
 	}
-	return principal{user: c.Sub, tenant: t}, nil
+	return principal{user: user, tenant: t}, nil
 }
 
 func (s *Server) memberships(user string) ([]string, error) {
@@ -354,7 +368,7 @@ func (s *Server) sensorPlan(w http.ResponseWriter, r *http.Request, p principal)
 	if h.EnforceRule {
 		other--
 	}
-	plan := sensor.Compile(h.RuleLimit, max(0, other), true, nil)
+	plan := sensor.Compile(h.RuleLimit, max(0, other), !sensor.EnforceViaIPBlocks(h.RuleLimit), nil)
 	type ruleView struct {
 		Name     string   `json:"name"`
 		Families []string `json:"families"`
@@ -685,7 +699,7 @@ func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request, p principal)
 
 func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	back := s.AppOrigin + "/app/connect"
+	back := strings.Split(s.AppOrigin, ",")[0] + "/app/connect"
 	if q.Get("error") != "" || s.OAuth == nil {
 		http.Redirect(w, r, back+"?error=denied", http.StatusFound)
 		return

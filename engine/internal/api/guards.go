@@ -66,7 +66,7 @@ func (s *Server) guards(w http.ResponseWriter, r *http.Request, p principal) {
 		out = append(out, ev)
 	}
 	writeJSON(w, 200, map[string]any{"guards": out, "durations": sensor.GuardDurations,
-		"note": "Guards are native deny rules with a persistent action. Vercel blocks the triggering source for the chosen duration and expires the block itself."})
+		"note": "Guards are native deny rules. \"request\" (recommended) denies matching requests only, so a crawler following a spam link is never banned. A duration adds a persistent action: Vercel blocks the triggering source for that long and expires the block itself."})
 }
 
 func (s *Server) promoteGuard(w http.ResponseWriter, r *http.Request, p principal) {

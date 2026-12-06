@@ -1,0 +1,22 @@
+# Veyl
+
+> Veyl is open-source (Apache-2.0) threat detection for the Vercel Firewall. It reads firewall telemetry through the documented Vercel API, detects autonomous attackers and AI-driven reconnaissance by their behaviour (breadth, persistence, adaptation, coordination), and responds with native, temporary Vercel Firewall rules. It never sits in the request path: no proxy, no DNS change, no SDK, no code changes.
+
+Key facts:
+
+- Open source under Apache-2.0. Go engine plus a Next.js dashboard. Self-hostable with Docker Compose.
+- Scores behaviour, not identity: it does not block AI assistants, search crawlers or user agents for being AI.
+- Shadow Mode first: decisions are recorded and explained before anything is enforced.
+- Only manages firewall rules named `veyl:*`; credentials are encrypted with AES-256-GCM; the audit log is hash-chained.
+- Uses only free Vercel endpoints and rule types.
+
+## Docs
+
+- [Documentation](/docs): architecture, telemetry, sensor rules, detection engine, Shadow Mode, enforcement, security, self-hosting, engine API
+- [Live demo](/demo): the real engine on labelled synthetic telemetry, no signup
+
+## Source
+
+- [GitHub repository](https://github.com/franciscogfsm/Veyl)
+- [Benchmark results](https://github.com/franciscogfsm/Veyl/blob/main/docs/benchmarks/RESULTS.md)
+- [Security policy](https://github.com/franciscogfsm/Veyl/blob/main/SECURITY.md)

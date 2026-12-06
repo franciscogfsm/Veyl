@@ -3,23 +3,26 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { CursorLight } from "@/components/ui/cursor-light";
 import { Toaster } from "@/components/ui/toast";
+import { DESCRIPTION, GITHUB, KEYWORDS, OPEN_GRAPH, SHORT_DESCRIPTION, SITE_NAME, SITE_URL, TITLE } from "@/lib/site";
 
 const sans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const mono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
-const site = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
-
 export const metadata: Metadata = {
-  metadataBase: new URL(site),
-  title: { default: "Veyl — Invisible by design.", template: "%s · Veyl" },
-  description:
-    "Open-source behavioural security for Vercel. Veyl enhances your existing firewall without adding another component to your request path.",
-  openGraph: {
-    title: "Veyl — Invisible by design.",
-    description: "Open source. Stop autonomous threats without touching your application.",
-    type: "website",
-  },
-  twitter: { card: "summary_large_image" },
+  metadataBase: new URL(SITE_URL),
+  title: { default: TITLE, template: "%s · Veyl" },
+  description: DESCRIPTION,
+  applicationName: SITE_NAME,
+  keywords: KEYWORDS,
+  category: "security",
+  authors: [{ name: "Veyl contributors", url: GITHUB }],
+  creator: "Veyl contributors",
+  publisher: "Veyl",
+  robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 } },
+  // No canonical or og:url here: they would be inherited by every page, and any metadata URL breaks prerendering of the catch-all /app and /demo routes.
+  openGraph: OPEN_GRAPH,
+  twitter: { card: "summary_large_image", title: TITLE, description: SHORT_DESCRIPTION },
+  formatDetection: { telephone: false, email: false, address: false },
 };
 
 export const viewport: Viewport = {

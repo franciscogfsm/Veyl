@@ -58,6 +58,7 @@ export interface Incident {
   tenantId: string;
   projectId: string;
   source: string;
+  crawler?: string; // verified crawler operator (published IP ranges); never mitigated
   campaignId?: string;
   firstSeen: string;
   lastSeen: string;

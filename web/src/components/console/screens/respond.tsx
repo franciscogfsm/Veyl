@@ -128,7 +128,7 @@ export function Mitigations() {
 export function Policies() {
   const c = useConsole();
   const [openRule, setOpenRule] = useState<string | null>(null);
-  const [dur, setDur] = useState("1h");
+  const [dur, setDur] = useState("request");
   if (!c.ready) return <Loading />;
   const h = c.health;
   const used = h?.rulesUsed ?? 0;
@@ -171,13 +171,18 @@ export function Policies() {
             ))}
           </ul>
         </Panel>
-        <Panel title="Guards" sub="Native deny + persistent action. Vercel blocks the source for a fixed period and expires the block itself.">
-          <div className="mb-3 flex items-center gap-2 text-[12px] text-fg-3">
-            Block duration
-            {["15m", "1h", "6h"].map((d) => (
-              <button key={d} onClick={() => setDur(d)} className={cx("h-6 rounded-md px-2 font-mono", dur === d ? "bg-accent-soft text-fg" : "hover:text-fg-2")}>{d}</button>
+        <Panel title="Guards" sub="Native deny rules for high-precision probes. Your allowlist and verified search and AI crawlers are always excluded.">
+          <div className="mb-1 flex flex-wrap items-center gap-2 text-[12px] text-fg-3">
+            Action
+            {["request", "15m", "1h", "6h"].map((d) => (
+              <button key={d} onClick={() => setDur(d)} aria-pressed={dur === d} className={cx("h-6 rounded-md px-2 font-mono", dur === d ? "bg-accent-soft text-fg" : "hover:text-fg-2")}>{d === "request" ? "deny request" : `block ${d}`}</button>
             ))}
           </div>
+          <p className="mb-3 text-[11.5px] leading-relaxed text-fg-3">
+            {dur === "request"
+              ? "Recommended. Denies the probe request only. A crawler that follows a spam link to /.env is never banned, so SEO and AI visibility are unaffected."
+              : `Also blocks the source for ${dur} (native persistent action). Any unverified crawler that follows one spam link is banned from the whole site for that long. In Veyl's scenario suite this harmed hundreds of benign crawlers without improving detection.`}
+          </p>
           <ul className="space-y-3">
             {c.guards.map((g) => (
               <li key={g.family} className="rounded-xl p-3.5 ring-1 ring-line">
@@ -191,7 +196,7 @@ export function Policies() {
                   {g.active ? (
                     <Button size="sm" onClick={() => c.actions.demoteGuard(g.family)}>Demote to sensor</Button>
                   ) : (
-                    <ConfirmButton variant="secondary" label={`Promote · ${dur}`} confirmLabel={`Create blocking rule veyl:guard:${g.family}`} onConfirm={() => c.actions.promoteGuard(g.family, dur)} />
+                    <ConfirmButton variant="secondary" label={dur === "request" ? "Promote · deny request" : `Promote · block ${dur}`} confirmLabel={`Create blocking rule veyl:guard:${g.family}`} onConfirm={() => c.actions.promoteGuard(g.family, dur)} />
                   )}
                 </div>
               </li>

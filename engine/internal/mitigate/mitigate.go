@@ -4,6 +4,7 @@
 //   - Shadow is the default mode and never calls a write endpoint.
 //   - Only rules named "veyl:*" are ever created, changed or removed.
 //   - All IP mitigations compile into ONE rule ("veyl:enforce"), never one rule per IP.
+//     On 3-rule plans they use project IP blocks (notes "veyl:enforce") so rules stay sensors.
 //   - Only single public IPs are blocked; ranges, private and reserved addresses are refused.
 //   - A per-project circuit breaker caps new mitigations per hour.
 //   - Every mitigation has an expiry; Reconcile removes expired IPs.
@@ -40,6 +41,7 @@ type Policy struct {
 	MaxIPs     int // capacity of the single enforcement rule (hard max 25*75)
 	MaxPerHour int // circuit breaker
 	RuleLimit  int // plan custom-rule limit
+	IPBlocks   int // >0: enforce through project IP blocks (this many entries) instead of a rule
 	Allowlist  []netip.Prefix
 	Killed     bool
 }
@@ -69,6 +71,9 @@ type Manager struct {
 	OnChange  func(model.Mitigation)
 	OnApplied func(model.Mitigation)
 	Now       func() time.Time
+	// Verified crawlers: never mitigated, and excluded from guard rules.
+	IsCrawler     func(ip string) (string, bool)
+	CrawlerRanges func() []string
 }
 
 func New(a *audit.Log) *Manager {
@@ -88,6 +93,12 @@ func (m *Manager) Register(projectID, tenant, providerID string, fw Firewall, ca
 	defer m.mu.Unlock()
 	if pol.MaxIPs <= 0 || pol.MaxIPs > 25*75 {
 		pol.MaxIPs = 25 * 75
+	}
+	if pol.IPBlocks == 0 && sensor.EnforceViaIPBlocks(pol.RuleLimit) {
+		pol.IPBlocks = sensor.HobbyIPBlocks
+	}
+	if pol.IPBlocks > 0 {
+		pol.MaxIPs = min(pol.MaxIPs, pol.IPBlocks)
 	}
 	m.projects[projectID] = &project{tenant: tenant, providerID: providerID, fw: fw, canWrite: canWrite, policy: pol}
 }
@@ -196,6 +207,8 @@ func (m *Manager) Consider(ctx context.Context, inc model.Incident) (*model.Miti
 		mit.Status, mit.Reason = model.MitSuppressed, "Refused: "+err.Error()
 	} else if m.allowedLocked(p, inc.Source) {
 		mit.Status, mit.Reason = model.MitSuppressed, "Refused: source is allowlisted"
+	} else if name, ok := m.crawler(inc.Source); ok {
+		mit.Status, mit.Reason = model.MitSuppressed, "Refused: verified crawler ("+name+")"
 	}
 	m.mits[mit.ID] = mit
 	mode := p.policy.Mode
@@ -421,7 +434,7 @@ func (m *Manager) Sync(ctx context.Context, projectID string) error {
 			ips = append(ips, x.Source)
 		}
 	}
-	killed, limit, fw, pid, tenant := p.policy.Killed, p.policy.RuleLimit, p.fw, p.providerID, p.tenant
+	killed, limit, fw, pid, tenant, blocks := p.policy.Killed, p.policy.RuleLimit, p.fw, p.providerID, p.tenant, p.policy.IPBlocks
 	sort.Strings(ips)
 	key := fmt.Sprint(killed, ips)
 	if key == p.syncedKey && now.Sub(p.syncedAt) < DriftCheckEvery {
@@ -429,7 +442,11 @@ func (m *Manager) Sync(ctx context.Context, projectID string) error {
 		return nil // unchanged and recently verified: no API call
 	}
 	m.mu.Unlock()
-	if err := m.syncRemote(ctx, fw, pid, tenant, projectID, ips, killed, limit, now); err != nil {
+	sync := m.syncRemote
+	if blocks > 0 {
+		limit, sync = blocks, m.syncIPBlocks
+	}
+	if err := sync(ctx, fw, pid, tenant, projectID, ips, killed, limit, now); err != nil {
 		return err
 	}
 	m.mu.Lock()
@@ -469,6 +486,53 @@ func (m *Manager) syncRemote(ctx context.Context, fw Firewall, pid, tenant, proj
 	}
 	m.log(tenant, projectID, "engine", "rule.updated", map[string]string{"rule": sensor.EnforceName, "ips": fmt.Sprint(len(ips)), "active": fmt.Sprint(!killed)})
 	return fw.Patch(ctx, pid, vercel.PatchOp{Action: "rules.update", ID: cur.ID, Value: want})
+}
+
+// syncIPBlocks mirrors the desired IPs as project IP blocks (all domains). IP blocks cannot be
+// disabled, so the kill switch removes Veyl's entries; customer entries are never touched.
+func (m *Manager) syncIPBlocks(ctx context.Context, fw Firewall, pid, tenant, projectID string, ips []string, killed bool, limit int, now time.Time) error {
+	cfg, err := fw.GetConfig(ctx, pid)
+	if err != nil {
+		return err
+	}
+	if killed {
+		ips = nil
+	}
+	want := map[string]bool{}
+	for _, ip := range ips {
+		want[ip] = true
+	}
+	used := 0
+	for _, b := range cfg.IPs {
+		ip := strings.TrimSuffix(strings.TrimSuffix(b.IP, "/32"), "/128")
+		switch {
+		case !sensor.IsVeylIPBlock(b):
+			used++
+		case want[ip]:
+			delete(want, ip)
+			used++
+		default:
+			if err := fw.Patch(ctx, pid, vercel.PatchOp{Action: "ip.remove", ID: b.ID, Value: nil}); err != nil {
+				return err
+			}
+			m.log(tenant, projectID, "engine", "ip_block.removed", map[string]string{"ip": ip})
+		}
+	}
+	for _, ip := range ips { // sorted by the caller: deterministic when capacity runs out
+		if !want[ip] {
+			continue
+		}
+		if used >= limit {
+			return ErrCapacity
+		}
+		v := vercel.IPRule{Hostname: "*", IP: ip, Action: "deny", Notes: sensor.EnforceName + " temporary, added " + now.UTC().Format(time.RFC3339)}
+		if err := fw.Patch(ctx, pid, vercel.PatchOp{Action: "ip.insert", ID: nil, Value: v}); err != nil {
+			return err
+		}
+		used++
+		m.log(tenant, projectID, "engine", "ip_block.inserted", map[string]string{"ip": ip})
+	}
+	return nil
 }
 
 // CompileEnforce packs up to 25x75 IPs into one deny rule (OR of ip_address "is any of" groups).

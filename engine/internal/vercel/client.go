@@ -34,6 +34,8 @@ type Client struct {
 	Token      TokenSource
 	TeamID     string
 	MaxRetries int
+	// Wait pauses between retries; nil = real time. Simulations replace it (simulated clock).
+	Wait func(context.Context, time.Duration) error
 
 	calls     atomic.Int64
 	throttled atomic.Int64
@@ -108,7 +110,7 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, body
 		resp, err := c.HTTP.Do(req)
 		if err != nil {
 			if attempt < c.MaxRetries && ctx.Err() == nil {
-				if werr := sleep(ctx, backoff(attempt)); werr != nil {
+				if werr := c.wait(ctx, backoff(attempt)); werr != nil {
 					return werr
 				}
 				continue
@@ -128,7 +130,7 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, body
 				if ra, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && ra > 0 {
 					wait = time.Duration(ra) * time.Second
 				}
-				if werr := sleep(ctx, wait); werr != nil {
+				if werr := c.wait(ctx, wait); werr != nil {
 					return werr
 				}
 				continue
@@ -172,6 +174,13 @@ func backoff(attempt int) time.Duration {
 		d = 30 * time.Second
 	}
 	return d/2 + time.Duration(rand.Int64N(int64(d/2)+1)) // equal jitter
+}
+
+func (c *Client) wait(ctx context.Context, d time.Duration) error {
+	if c.Wait != nil {
+		return c.Wait(ctx, d)
+	}
+	return sleep(ctx, d)
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -277,7 +286,7 @@ type Rule struct {
 }
 
 type IPRule struct {
-	ID       string `json:"id"`
+	ID       string `json:"id,omitempty"`
 	Hostname string `json:"hostname"`
 	IP       string `json:"ip"`
 	Notes    string `json:"notes"`
@@ -305,7 +314,7 @@ func (c *Client) GetConfig(ctx context.Context, projectID string) (*Config, erro
 
 // PatchOp is one PATCH /v1/security/firewall/config operation.
 type PatchOp struct {
-	Action string `json:"action"` // rules.insert | rules.update | rules.remove
+	Action string `json:"action"` // rules.insert | rules.update | rules.remove | ip.insert | ip.remove
 	ID     any    `json:"id"`     // null for insert
 	Value  any    `json:"value"`
 }

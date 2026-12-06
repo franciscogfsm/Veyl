@@ -53,6 +53,8 @@ type Project struct {
 	rows    map[string]*row
 	nextID  int
 	persist map[string]persistBlock // native persistent actions: ip -> block
+	ips     []vercel.IPRule         // project IP blocks (free, separate from custom rules)
+	ipLimit int
 	// Ground-truth accounting for benchmarks.
 	Truth map[string]*Truth
 }
@@ -63,6 +65,7 @@ type Truth struct {
 	FirstMalicious     time.Time
 	Total, Allowed     int64
 	DeniedBy           map[string]int64 // system | customer | veyl
+	CollateralVeyl     int64            // Veyl-denied requests that were not probes (real pages, 404s, logins)
 	FirstVeylDeny      time.Time
 	AllowedAfterDecide int64 // filled in by the benchmark
 }
@@ -85,12 +88,25 @@ func NewServer(opt Options, start time.Time, seed uint64) *Server {
 
 // AddProject registers a project with the two customer rules most teams start with.
 func (s *Server) AddProject(id, host string, actors []Actor) *Project {
+	return s.AddProjectProfile(id, host, actors, Profile{ScannerRule: true, WPRule: true})
+}
+
+// AddProjectProfile registers a project whose customer rules follow the profile.
+func (s *Server) AddProjectProfile(id, host string, actors []Actor, prof Profile) *Project {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	p := &Project{ID: id, Host: host, Actors: actors, rows: map[string]*row{}, Truth: map[string]*Truth{}, persist: map[string]persistBlock{}}
-	p.rules = []vercel.Rule{
-		{ID: "rule_cust_scanners", Name: "Block scanner user agents", Active: true, Action: vercel.RuleAction{Mitigate: &vercel.Mitigate{Action: "deny"}}},
-		{ID: "rule_cust_wp", Name: "Block WordPress probes", Active: true, Action: vercel.RuleAction{Mitigate: &vercel.Mitigate{Action: "deny"}}},
+	p := &Project{ID: id, Host: host, Actors: actors, rows: map[string]*row{}, Truth: map[string]*Truth{}, persist: map[string]persistBlock{}, ipLimit: 40}
+	if prof.Plan == "hobby" {
+		p.ipLimit = sensor.HobbyIPBlocks
+	}
+	if prof.ScannerRule {
+		p.rules = append(p.rules, vercel.Rule{ID: "rule_cust_scanners", Name: "Block scanner user agents", Active: true, Action: vercel.RuleAction{Mitigate: &vercel.Mitigate{Action: "deny"}}})
+	}
+	if prof.WPRule {
+		p.rules = append(p.rules, vercel.Rule{ID: "rule_cust_wp", Name: "Block WordPress probes", Active: true, Action: vercel.RuleAction{Mitigate: &vercel.Mitigate{Action: "deny"}}})
+	}
+	if prof.AIChallenge {
+		p.rules = append(p.rules, vercel.Rule{ID: "rule_cust_ai", Name: "Challenge AI crawlers", Active: true, Action: vercel.RuleAction{Mitigate: &vercel.Mitigate{Action: "challenge"}}})
 	}
 	for _, a := range actors {
 		p.Truth[a.IP] = &Truth{Actor: a, DeniedBy: map[string]int64{}}
@@ -173,8 +189,15 @@ func (s *Server) Step(minute int) {
 
 // evaluate models Vercel's evaluation order: Veyl IP rule / system DDoS / customer
 // rules / log sensors (the most specific matched log rule is reported).
+var probeFamily = map[string]bool{"admin_probe": true, "source_disclosure": true, "traversal_injection": true, "secrets": true, "framework_probe": true}
+
 func (s *Server) evaluate(p *Project, a Actor, e Emit, perMinute int, t time.Time) {
 	tr := p.Truth[a.IP]
+	defer func(before int64) {
+		if d := tr.DeniedBy["veyl"] - before; d > 0 && !probeFamily[e.Family] && !e.Tooling {
+			tr.CollateralVeyl += d
+		}
+	}(tr.DeniedBy["veyl"])
 	tr.Total += int64(e.N)
 	if a.Malicious && tr.FirstMalicious.IsZero() {
 		tr.FirstMalicious = t
@@ -185,6 +208,16 @@ func (s *Server) evaluate(p *Project, a Actor, e Emit, perMinute int, t time.Tim
 		s.record(p, b.ruleID, b.name, "deny", "customer-action", a.IP, t, n)
 		tr.DeniedBy["veyl"] += n
 		return
+	}
+	for _, b := range p.ips { // IP blocks run before custom rules
+		if b.IP == a.IP && b.Action == "deny" {
+			s.record(p, b.ID, "", "deny", "customer-action", a.IP, t, n)
+			tr.DeniedBy["veyl"] += n
+			if tr.FirstVeylDeny.IsZero() {
+				tr.FirstVeylDeny = t
+			}
+			return
+		}
 	}
 	if r := p.veylBlocks(a.IP); r != nil {
 		s.record(p, r.ID, r.Name, "deny", "customer-action", a.IP, t, n)
@@ -209,6 +242,13 @@ func (s *Server) evaluate(p *Project, a Actor, e Emit, perMinute int, t time.Tim
 	if e.WP {
 		if r := p.rule("Block WordPress probes"); r != nil {
 			s.record(p, r.ID, r.Name, "deny", "customer-action", a.IP, t, n)
+			tr.DeniedBy["customer"] += n
+			return
+		}
+	}
+	if e.AIBot {
+		if r := p.rule("Challenge AI crawlers"); r != nil { // crawlers cannot solve challenges
+			s.record(p, r.ID, r.Name, "challenge", "customer-action", a.IP, t, n)
 			tr.DeniedBy["customer"] += n
 			return
 		}
@@ -303,7 +343,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	case req.Method == http.MethodGet && req.URL.Path == "/v1/security/firewall/events":
 		s.events(w, req, p)
 	case req.Method == http.MethodGet && req.URL.Path == "/v1/security/firewall/config/active":
-		writeJSON(w, vercel.Config{ID: "cfg_" + p.ID, FirewallEnabled: true, Rules: p.rules, IPs: []vercel.IPRule{}})
+		writeJSON(w, vercel.Config{ID: "cfg_" + p.ID, FirewallEnabled: true, Rules: p.rules, IPs: append([]vercel.IPRule{}, p.ips...)})
 	case req.Method == http.MethodPatch && req.URL.Path == "/v1/security/firewall/config":
 		s.patch(w, req, p)
 	default:
@@ -385,6 +425,22 @@ func (s *Server) patch(w http.ResponseWriter, req *http.Request, p *Project) {
 					r.ID = p.rules[i].ID
 					p.rules[i] = r
 				}
+			}
+		}
+	case "ip.insert":
+		var b vercel.IPRule
+		if err := json.Unmarshal(op.Value, &b); err != nil || b.IP == "" || b.Hostname == "" || len(p.ips) >= p.ipLimit {
+			http.Error(w, `{"error":{"code":"bad_request","message":"invalid ip block or limit reached"}}`, http.StatusBadRequest)
+			return
+		}
+		p.nextID++
+		b.ID = fmt.Sprintf("ip_%s_%d", p.ID, p.nextID)
+		p.ips = append(p.ips, b)
+	case "ip.remove":
+		for i := range p.ips {
+			if op.ID != nil && p.ips[i].ID == *op.ID {
+				p.ips = append(p.ips[:i], p.ips[i+1:]...)
+				break
 			}
 		}
 	case "rules.remove":

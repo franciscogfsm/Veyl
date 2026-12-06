@@ -1,7 +1,6 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  output: "standalone", // self-contained server for Docker / self-hosting
   poweredByHeader: false,
   async headers() {
     return [{ source: "/(.*)", headers: [

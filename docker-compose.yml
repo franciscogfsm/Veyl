@@ -1,52 +1,61 @@
-# Veyl self-hosted. `docker compose up -d` → engine :8080, dashboard :3000.
-# For a public server, add the `tls` profile: `docker compose --profile tls up -d`.
+# Veyl API server for a small VPS (tested target: 2 vCPU, 1 GB RAM, Ubuntu 24.04).
+# The dashboard runs on Vercel; this stack is the engine + Caddy (automatic HTTPS).
+#
+#   cp .env.example .env    # set VEYL_API_DOMAIN, VEYL_MASTER_KEYS, VEYL_APP_ORIGIN
+#   docker compose up -d
+#
+# State lives in the `veyl_data` volume: /data/veyl.db (SQLite, WAL) and /data/backups.
 services:
   engine:
     build: ./engine
     image: ghcr.io/franciscogfsm/veyl-engine:latest
     restart: unless-stopped
     env_file: .env
-    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      VEYL_STORE: sqlite
+      VEYL_DB_PATH: /data/veyl.db
+      VEYL_BACKUP_DIR: /data/backups
+      VEYL_TRUST_PROXY: "true" # only Caddy can reach the engine (no published port)
+      GOMEMLIMIT: 200MiB       # GC works harder before the container limit is reached
+    volumes:
+      - veyl_data:/data
+    expose: ["8080"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 512m
+    mem_limit: 256m
+    cpus: 1.5
+    stop_grace_period: 20s # drain queued database writes on shutdown
     healthcheck:
       test: ["CMD", "/veyl", "healthcheck"]
       interval: 30s
       timeout: 5s
       retries: 3
-
-  web:
-    build:
-      context: ./web
-      args:
-        NEXT_PUBLIC_VEYL_API_URL: ${NEXT_PUBLIC_VEYL_API_URL:-http://localhost:8080}
-        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
-        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
-    image: ghcr.io/franciscogfsm/veyl-web:latest
-    restart: unless-stopped
-    ports: ["127.0.0.1:3000:3000"]
-    read_only: true
-    tmpfs: ["/tmp"]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    mem_limit: 384m
-    depends_on: [engine]
+      start_period: 10s
+    logging: &logs
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
 
   caddy:
-    profiles: ["tls"]
-    image: caddy:2-alpine
+    image: caddy:2.10-alpine
     restart: unless-stopped
-    ports: ["80:80", "443:443"]
+    ports: ["80:80", "443:443", "443:443/udp"]
     environment:
-      VEYL_DOMAIN: ${VEYL_DOMAIN:?set VEYL_DOMAIN for the tls profile}
-      VEYL_API_DOMAIN: ${VEYL_API_DOMAIN:?set VEYL_API_DOMAIN for the tls profile}
+      VEYL_API_DOMAIN: ${VEYL_API_DOMAIN:?set VEYL_API_DOMAIN in .env}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
-    depends_on: [engine, web]
+      - caddy_config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    depends_on:
+      engine:
+        condition: service_healthy
+    logging: *logs
 
 volumes:
+  veyl_data:
   caddy_data:
+  caddy_config:

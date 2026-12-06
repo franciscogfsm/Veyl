@@ -8,7 +8,9 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatedMark, Wordmark } from "@/components/brand/logo";
 import { ButtonLink } from "@/components/ui/primitives";
 
-export const GITHUB = "https://github.com/franciscogfsm/Veyl";
+import { GITHUB } from "@/lib/site";
+
+
 
 /** Adds .in to .reveal / .stagger elements as they scroll into view (styles in globals.css). */
 export function Reveals() {

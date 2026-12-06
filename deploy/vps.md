@@ -1,0 +1,102 @@
+# Deploying the Veyl API on a small VPS
+
+Target: Ubuntu 24.04, 2 vCPU, 1 GB RAM (+ swap), Docker. Tested sizing: an Azure B1ms-class VM.
+The dashboard is deployed separately on Vercel. This server runs only the engine and Caddy.
+
+Steady-state footprint: the engine is capped at 256 MB (`GOMEMLIMIT=200MiB`), Caddy at 128 MB,
+and SQLite uses at most ~20 MB of page cache (4 MB per connection × 5). Detection state is
+about 33 KB per active project in the synthetic scale benchmark, so 256 MB comfortably covers
+a few thousand projects. Above that, raise `mem_limit` and `GOMEMLIMIT` together.
+
+Outbound: the engine calls the Vercel API and, once a day, the crawler range files published by
+Google, Bing, Apple, DuckDuckGo, OpenAI, Perplexity and Common Crawl.
+
+## 1. Network and DNS
+
+- Create a DNS `A` record, e.g. `api.example.com`, pointing at the VM's public IP.
+- In Azure, the VM's **Network Security Group** must allow inbound TCP 80 and 443 (and UDP 443 for HTTP/3).
+  Keep SSH (22) limited to your IP. The engine port (8080) is never published.
+
+## 2. Install and configure
+
+```bash
+# Docker Engine + Compose plugin (skip if already installed)
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER && newgrp docker
+
+git clone https://github.com/franciscogfsm/Veyl.git && cd Veyl
+cp .env.example .env
+docker compose run --rm engine keygen     # paste the output into .env as VEYL_MASTER_KEYS
+nano .env                                 # VEYL_API_DOMAIN, VEYL_APP_ORIGIN (your Vercel URL)
+docker compose up -d --build
+curl https://api.example.com/healthz      # {"status":"ok"}
+```
+
+**Back up `VEYL_MASTER_KEYS` somewhere safe.** Provider credentials in the database are
+encrypted with it. Without it, a database backup cannot be used to reconnect projects.
+
+## 3. Dashboard on Vercel
+
+Import the `web/` directory as a Vercel project and set:
+
+```
+NEXT_PUBLIC_VEYL_API_URL=https://api.example.com
+NEXT_PUBLIC_SITE_URL=https://<your-project>.vercel.app
+```
+
+`VEYL_APP_ORIGIN` on the server must equal the dashboard's origin (comma-separate several).
+
+## 4. Create your account
+
+Open the dashboard → **Sign in** → **Create account**. Then, unless you want public sign-ups:
+
+```bash
+sed -i 's/^VEYL_ALLOW_SIGNUP=.*/VEYL_ALLOW_SIGNUP=false/' .env && docker compose up -d
+```
+
+## 5. Data, backups and restore
+
+Everything lives in the `veyl_data` Docker volume:
+
+| Path | Contents |
+|---|---|
+| `/data/veyl.db` (+ `-wal`, `-shm`) | SQLite database, WAL mode |
+| `/data/backups/veyl-<UTC>.db` | consistent snapshots (`VACUUM INTO`), newest `VEYL_BACKUP_KEEP` kept |
+
+The engine writes a snapshot every `VEYL_BACKUP_EVERY` (default 24h). It applies retention
+hourly: incidents are deleted after 30 days, IPs in closed incidents are pseudonymized after
+7 days, audit entries are kept for 365 days, and expired sessions are removed.
+
+```bash
+# snapshot now (safe while running), then copy it off the VM
+docker compose exec engine /veyl backup
+docker compose cp engine:/data/backups ./veyl-backups
+
+# restore: stop, replace the database, start
+docker compose stop engine
+docker run --rm -v veyl_veyl_data:/data -v "$PWD/veyl-backups:/b" alpine \
+  sh -c 'rm -f /data/veyl.db-wal /data/veyl.db-shm && cp /b/<snapshot>.db /data/veyl.db && chown 65532:65532 /data/veyl.db'
+docker compose start engine
+```
+
+(The volume name is `<directory>_veyl_data`; check with `docker volume ls`.)
+
+Off-site copies are your responsibility: a nightly `docker compose cp` plus `rsync`/`azcopy`
+from cron is enough.
+
+## 6. Updates
+
+```bash
+git pull && docker compose up -d --build   # migrations run automatically on start
+```
+
+Schema migrations are versioned and applied in a transaction at startup. Take a snapshot
+before upgrading across releases.
+
+## 7. Operations
+
+- Logs: `docker compose logs -f engine` (JSON; rotated at 3 × 10 MB).
+- Health: `docker compose ps` (the engine health check pings the database).
+- Metrics: `GET /metrics` (aggregate gauges only), not exposed by Caddy by default.
+- Swap: keep the 2 GB swap. Steady state does not need it, but it absorbs `docker build` peaks.
+  To avoid building on the VM, pull a prebuilt image instead: remove `build:` and run `docker compose pull`.

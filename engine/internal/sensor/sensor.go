@@ -30,6 +30,7 @@ type Family struct {
 	Value        int     // keep-priority when rule capacity is scarce (higher = keep separate)
 	Experimental bool    // relies on condition semantics validated only against the OpenAPI schema
 	Promotable   bool    // precise enough to become a native guard rule (deny + persistent action)
+	Lookalike    bool    // ordinary users occasionally produce it (search terms quoting payloads): never merged, never links sources alone
 	Groups       []vercel.ConditionGroup
 }
 
@@ -37,6 +38,18 @@ func anyOf(typ, op string, values ...string) []vercel.ConditionGroup {
 	gs := make([]vercel.ConditionGroup, 0, len(values))
 	for _, v := range values {
 		gs = append(gs, vercel.ConditionGroup{Conditions: []vercel.Condition{{Type: typ, Op: op, Value: v}}})
+	}
+	return gs
+}
+
+// PayloadPattern matches exploit payloads in a decoded parameter value. Written in the
+// PCRE/RE2 common subset so the same expression is unit-tested in Go and runs in Vercel's WAF.
+const PayloadPattern = `(?i)(\bunion\b[\s\S]{0,40}\bselect\b|'\s*(or|and)\s*'?\d*'?\s*=|\b(or|and)\s+\d+\s*=\s*\d+|\b(sleep|benchmark|pg_sleep)\s*\(|waitfor\s+delay|<\s*script|<[^>]*\son[a-z]+\s*=|javascript\s*:|\{\{[^}]*\}\}|\$\{[^}]*\}|<%=|169\.254\.169\.254|metadata\.google\.internal|\b(file|php|gopher|dict|expect)://|\.\./|/etc/passwd|/proc/self/)`
+
+func queryPayload(keys ...string) []vercel.ConditionGroup {
+	gs := make([]vercel.ConditionGroup, 0, len(keys))
+	for _, k := range keys {
+		gs = append(gs, vercel.ConditionGroup{Conditions: []vercel.Condition{{Type: "query", Key: k, Op: "re", Value: PayloadPattern}}})
 	}
 	return gs
 }
@@ -76,6 +89,16 @@ var Families = []Family{
 			"/console", "/HNAP1", "/boaform", "/vendor/phpunit", "/telescope", "/_profiler", "/debug/pprof"),
 	},
 	{
+		// LLM pentest agents start from API descriptions and JavaScript: specs, GraphQL schema
+		// introspection and production source maps. Developers fetch these too, so context only.
+		ID: "recon_artifacts", Title: "API specs, schema introspection & source maps", Weight: 12, Value: 5,
+		Description: "Requests for OpenAPI/Swagger specs, GraphQL introspection and JavaScript source maps: the map an agent reads before testing an API.",
+		Groups: join(
+			anyOf("path", "suf", "/swagger.json", "/openapi.json", "/openapi.yaml", "/swagger.yaml", "/api-docs", "/v2/api-docs", "/v3/api-docs", "/swagger-ui.html", ".js.map"),
+			[]vercel.ConditionGroup{{Conditions: []vercel.Condition{{Type: "query", Key: "query", Op: "sub", Value: "__schema"}}}},
+		),
+	},
+	{
 		ID: "source_disclosure", Title: "Backup & source disclosure", Weight: 16, Value: 7, Promotable: true,
 		Description: "Requests for backup, dump and editor-artifact files that leak source or data.",
 		Groups:      anyOf("path", "suf", ".bak", ".old", ".orig", ".swp", ".sql", ".sql.gz", ".tar.gz", "~", ".save", "/backup.zip", "/dump.zip"),
@@ -83,8 +106,26 @@ var Families = []Family{
 	{
 		ID: "traversal_injection", Title: "Traversal & injection markers", Weight: 22, Value: 9, Experimental: true, Promotable: true,
 		Description: "Path traversal and injection payload markers in the raw request path.",
-		Groups: anyOf("raw_path", "sub", "../", "..%2f", "..%2F", "%2e%2e", "%2E%2E", "/etc/passwd", "${jndi",
-			"%24%7Bjndi", "%24%7bjndi", "<script", "%3Cscript", "%3cscript", "union%20select", "UNION%20SELECT"),
+		// All operators are case-insensitive, so one spelling per marker.
+		Groups: anyOf("raw_path", "sub", "../", "..%2f", "%2e%2e", "/etc/passwd", "${jndi", "%24%7bjndi", "<script", "%3cscript", "union%20select"),
+	},
+	{
+		// AI pentest agents (ARTEX tuned, Strix, XBOW) test vulnerabilities on real endpoints through
+		// parameters rather than guessing files. Query conditions need a key, so the most common
+		// parameter names carry one PCRE each; the Authorization header catches unsigned JWTs.
+		ID: "exploit_payload", Title: "Exploit payloads in parameters", Weight: 22, Value: 8, Experimental: true, Promotable: true, Lookalike: true,
+		Description: "SQL injection, XSS, template injection, SSRF and file-wrapper payloads in common query parameters, and unsigned (alg none) JWTs.",
+		Groups: join(
+			queryPayload("id", "q", "query", "search", "s", "url", "redirect", "next", "file", "page", "path", "callback"),
+			[]vercel.ConditionGroup{{Conditions: []vercel.Condition{{Type: "header", Key: "authorization", Op: "sub", Value: "eyJhbGciOiJub25l"}}}},
+		),
+	},
+	{
+		// Next.js-internal header behind the 2025 middleware-bypass advisory. Browsers and API clients
+		// never send it from outside; scanners and agents have probed it widely since.
+		ID: "framework_probe", Title: "Next.js internal header from outside", Weight: 24, Value: 7, Experimental: true, Promotable: true,
+		Description: "Requests carrying the internal x-middleware-subrequest header, used to probe the Next.js middleware-bypass advisory.",
+		Groups:      []vercel.ConditionGroup{{Conditions: []vercel.Condition{{Type: "header", Key: "x-middleware-subrequest", Op: "ex"}}}},
 	},
 	{
 		ID: "secrets", Title: "Secret & credential file access", Weight: 30, Value: 10, Promotable: true,
@@ -111,6 +152,17 @@ func Get(id string) (Family, bool) { f, ok := byID[id]; return f, ok }
 // PlanLimits are documented per-project custom rule limits.
 // Source: vercel.com/docs/vercel-firewall/vercel-waf/usage-and-pricing
 var PlanLimits = map[string]int{"hobby": 3, "pro": 40, "pro_priority": 100, "enterprise": 250, "enterprise_priority": 500}
+
+// HobbyIPBlocks is Hobby's project IP block limit (same source). IP blocks are free on every
+// plan and do not count against custom rules.
+const HobbyIPBlocks = 10
+
+// EnforceViaIPBlocks: on a 3-rule plan, a veyl:enforce rule would cost a third of detection,
+// so enforcement uses project IP blocks instead and every rule slot goes to sensors.
+func EnforceViaIPBlocks(ruleLimit int) bool { return ruleLimit > 0 && ruleLimit <= PlanLimits["hobby"] }
+
+// IsVeylIPBlock reports whether a project IP block was written by Veyl (marked in its notes).
+func IsVeylIPBlock(b vercel.IPRule) bool { return strings.HasPrefix(b.Notes, EnforceName) }
 
 const maxGroupsPerRule = 25 // OpenAPI: conditionGroup maxItems 25
 
@@ -151,19 +203,40 @@ func Compile(limit, usedByOther int, reserveEnforce bool, enabled []string) Plan
 	if len(fams) > avail {
 		byValue := append([]Family(nil), fams...)
 		sort.SliceStable(byValue, func(i, j int) bool { return byValue[i].Value > byValue[j].Value })
+		// The most valuable family first, then families that cannot share a rule (lookalikes), then
+		// by value. Mergeable high-precision families go into the shared rule.
 		keep := map[string]bool{}
-		for _, f := range byValue[:avail-1] {
-			keep[f.ID] = true
+		for i, f := range byValue {
+			if len(keep) < avail-1 && (i == 0 || f.Promotable && f.Lookalike) {
+				keep[f.ID] = true
+			}
+		}
+		for _, f := range byValue {
+			if len(keep) < avail-1 {
+				keep[f.ID] = true
+			}
 		}
 		sep = nil
+		var dropped []string
 		for _, f := range fams { // preserve generic->specific order
-			if keep[f.ID] {
+			switch {
+			case keep[f.ID]:
 				sep = append(sep, f)
-			} else {
+			case !f.Promotable || f.Lookalike: // merging 404s, 401s, /admin hits or search-term lookalikes with probes would drown the probe signal
+				dropped = append(dropped, f.ID)
+			default:
 				merged = append(merged, f)
 			}
 		}
-		p.Warnings = append(p.Warnings, fmt.Sprintf("only %d rule slots available: %d families share one rule and lose per-family attribution", avail, len(merged)))
+		if len(merged) == 1 { // a lone family keeps its own name and attribution
+			sep, merged = append(sep, merged[0]), nil
+		}
+		if len(merged) > 0 {
+			p.Warnings = append(p.Warnings, fmt.Sprintf("only %d rule slots available: %d content families share one rule and lose per-family attribution", avail, len(merged)))
+		}
+		if len(dropped) > 0 {
+			p.Warnings = append(p.Warnings, "not installed for lack of capacity: "+strings.Join(dropped, ", "))
+		}
 	}
 	if len(merged) > 0 {
 		var groups []vercel.ConditionGroup
@@ -241,9 +314,14 @@ func IsVeylRule(name string) bool {
 	return strings.HasPrefix(name, Prefix) || strings.HasPrefix(name, GuardPrefix) || name == EnforceName
 }
 
-// GuardDurations are the persistent-action windows Veyl offers. The API types
-// actionDuration as a free string; these mirror the dashboard's options.
-var GuardDurations = []string{"5m", "15m", "1h", "6h", "1d"}
+// GuardRequestOnly denies matching requests without blocking the source IP. It is the
+// SEO-safe default: a crawler that follows one spam link to /.env gets that request
+// denied, not a site-wide ban. IP blocking stays with the high-confidence detection path.
+const GuardRequestOnly = "request"
+
+// GuardDurations are the options Veyl offers: request-only, or a persistent-action window.
+// The API types actionDuration as a free string; the windows mirror the dashboard's options.
+var GuardDurations = []string{GuardRequestOnly, "5m", "15m", "1h", "6h", "1d"}
 
 // GuardRule compiles a promotable family into a native deny rule with a persistent
 // action: Vercel blocks the triggering IP for the duration and expires it natively,
@@ -251,23 +329,31 @@ var GuardDurations = []string{"5m", "15m", "1h", "6h", "1d"}
 // exclude (allowlisted IPs/CIDRs) is ANDed into every group as a negated ip_address
 // condition: guards run natively at the edge and never see Veyl's allowlist otherwise.
 func GuardRule(f Family, duration string, active bool, exclude []string) vercel.Rule {
-	d := duration
 	groups := f.Groups
 	if len(exclude) > 0 {
-		if len(exclude) > 75 {
-			exclude = exclude[:75] // shortcut: one condition holds 75 values; larger allowlists need a shared condition
-		}
 		groups = make([]vercel.ConditionGroup, len(f.Groups))
 		for i, g := range f.Groups {
-			cs := append(append([]vercel.Condition(nil), g.Conditions...), vercel.Condition{Type: "ip_address", Op: "inc", Neg: true, Value: exclude})
+			cs := append([]vercel.Condition(nil), g.Conditions...)
+			// AND of negated lists = "not in any list". 75 values per condition, 65 conditions per group.
+			for rest := exclude; len(rest) > 0 && len(cs) < 65; {
+				n := min(75, len(rest))
+				cs = append(cs, vercel.Condition{Type: "ip_address", Op: "inc", Neg: true, Value: rest[:n]})
+				rest = rest[n:]
+			}
 			groups[i] = vercel.ConditionGroup{Conditions: cs}
 		}
 	}
-	return vercel.Rule{
+	r := vercel.Rule{
 		Name:           GuardPrefix + f.ID,
-		Description:    "Veyl guard: denies " + f.Title + " and blocks the source for " + duration + " (native persistent action, expires without Veyl). Allowlist excluded.",
+		Description:    "Veyl guard: denies " + f.Title + " requests only; the source is not blocked. Allowlist and verified crawlers excluded.",
 		Active:         active,
 		ConditionGroup: groups,
-		Action:         vercel.RuleAction{Mitigate: &vercel.Mitigate{Action: "deny", ActionDuration: &d}},
+		Action:         vercel.RuleAction{Mitigate: &vercel.Mitigate{Action: "deny"}},
 	}
+	if duration != GuardRequestOnly {
+		d := duration
+		r.Action.Mitigate.ActionDuration = &d
+		r.Description = "Veyl guard: denies " + f.Title + " and blocks the source for " + duration + " (native persistent action, expires without Veyl). Allowlist and verified crawlers excluded."
+	}
+	return r
 }

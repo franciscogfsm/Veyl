@@ -1,6 +1,8 @@
 package internal_test
 
 import (
+	"github.com/franciscogfsm/Veyl/engine/internal/crawlers"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,9 +29,13 @@ func TestSensorCompile(t *testing.T) {
 	if len(hobby.Rules) != 0 || len(hobby.Warnings) == 0 {
 		t.Fatal("hobby with 2 customer rules has no room and must say so")
 	}
-	tight := sensor.Compile(4, 0, true, nil) // 3 slots
-	if len(tight.Rules) != 3 || tight.Rules[0].Rule.Name != "veyl:sensor:misc" {
-		t.Fatalf("tight plan must merge: %+v", tight.Separate)
+	tight := sensor.Compile(4, 0, true, nil) // 3 slots: the 3 high-precision families, noise dropped
+	if len(tight.Rules) != 3 || !slices.Contains(tight.Separate, "secrets") || len(tight.Warnings) == 0 {
+		t.Fatalf("tight plan: %+v", tight)
+	}
+	two := sensor.Compile(3, 0, true, nil) // 2 slots: secrets separate, backups+traversal merged
+	if len(two.Rules) != 2 || two.Rules[0].Rule.Name != "veyl:sensor:misc" || slices.Contains(two.Merged, "not_found") || slices.Contains(two.Merged, "admin_probe") {
+		t.Fatalf("two-slot plan must merge only high-precision families: %+v", two)
 	}
 	for _, r := range tight.Rules {
 		if len(r.Rule.ConditionGroup) > 25 || r.Rule.Action.Mitigate.Action != "log" {
@@ -56,20 +62,37 @@ func TestNormalizerDedup(t *testing.T) {
 	}
 }
 
-func TestSingleSignalNeverHigh(t *testing.T) {
-	e := detect.New(detect.DefaultConfig())
+// Low-precision families (404s, 401s, /admin, scanner user agents) never reach high on
+// volume alone, and a high-precision family needs repetition (>= 10 hits, or >= 3 for secrets).
+func TestSingleFamilyThresholds(t *testing.T) {
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	// A lot of secrets hits, one family only: must not reach high confidence.
-	obs := []model.Observation{{ProjectID: "p", Source: "203.0.113.9", Kind: model.KindSensor, Family: "secrets",
-		Outcome: model.OutcomeLogged, Count: 500, Start: t0, End: t0.Add(time.Minute)}}
-	incs := e.Process("t", "p", obs, t0.Add(2*time.Minute))
-	if len(incs) != 1 || incs[0].Confidence == model.ConfHigh || incs[0].Recommend {
-		t.Fatalf("single-class evidence reached high: %+v", incs)
-	}
-	for _, s := range incs[0].Signals {
-		if s.Observed == "" || s.Why == "" || s.Uncertainty == "" {
-			t.Fatal("every signal must be explained")
+	run := func(family string, n int64) model.Incident {
+		e := detect.New(detect.DefaultConfig())
+		obs := []model.Observation{{ProjectID: "p", Source: "203.0.113.9", Kind: model.KindSensor, Family: family,
+			Outcome: model.OutcomeLogged, Count: n, Start: t0, End: t0.Add(time.Minute)}}
+		incs := e.Process("t", "p", obs, t0.Add(2*time.Minute))
+		if len(incs) == 0 {
+			return model.Incident{}
 		}
+		for _, s := range incs[0].Signals {
+			if s.Observed == "" || s.Why == "" || s.Uncertainty == "" {
+				t.Fatal("every signal must be explained")
+			}
+		}
+		return incs[0]
+	}
+	for _, f := range []string{"not_found", "auth_failure", "admin_probe", "scanner_tooling"} {
+		if inc := run(f, 5000); inc.Confidence == model.ConfHigh || inc.Recommend {
+			t.Errorf("low-precision family %s reached high on volume alone", f)
+		}
+	}
+	for f, n := range map[string]int64{"secrets": 2, "source_disclosure": 9, "traversal_injection": 9} {
+		if inc := run(f, n); inc.Confidence == model.ConfHigh {
+			t.Errorf("%s x%d reached high without repetition", f, n)
+		}
+	}
+	if inc := run("traversal_injection", 60); inc.Confidence != model.ConfHigh || !inc.Recommend {
+		t.Errorf("60 traversal payloads from one source must be high: %s", inc.Confidence)
 	}
 }
 
@@ -129,5 +152,28 @@ func TestKeyring(t *testing.T) {
 	pt, err := ring.Open(rot, "conn_1")
 	if err != nil || string(pt) != "vca_secret" {
 		t.Fatal("roundtrip failed")
+	}
+}
+
+func TestVerifiedCrawlerNeverRecommended(t *testing.T) {
+	e := detect.New(detect.DefaultConfig())
+	reg := crawlers.Static(map[string][]string{"Googlebot": {"203.0.113.0/28"}})
+	e.SetCrawlers(reg.Match)
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	var obs []model.Observation
+	for _, f := range []string{"secrets", "source_disclosure", "traversal_injection", "admin_probe"} {
+		obs = append(obs, model.Observation{ProjectID: "p", Source: "203.0.113.5", Kind: model.KindSensor, Family: f,
+			Outcome: model.OutcomeLogged, Count: 40, Start: t0, End: t0.Add(time.Minute)})
+	}
+	incs := e.Process("t", "p", obs, t0.Add(2*time.Minute))
+	if len(incs) != 1 || incs[0].Crawler != "Googlebot" || incs[0].Recommend || incs[0].Confidence.Rank() > model.ConfLow.Rank() {
+		t.Fatalf("verified crawler must be capped at low and never recommended: %+v", incs)
+	}
+	// The same evidence from an unverified address is an attack.
+	for i := range obs {
+		obs[i].Source = "192.0.2.77"
+	}
+	if incs := e.Process("t", "p", obs, t0.Add(3*time.Minute)); len(incs) == 0 || !incs[0].Recommend {
+		t.Fatal("identical evidence from an unverified source must be recommended")
 	}
 }

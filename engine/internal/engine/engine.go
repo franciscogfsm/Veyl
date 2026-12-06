@@ -4,12 +4,14 @@ package engine
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/franciscogfsm/Veyl/engine/internal/audit"
+	"github.com/franciscogfsm/Veyl/engine/internal/crawlers"
 	"github.com/franciscogfsm/Veyl/engine/internal/detect"
 	"github.com/franciscogfsm/Veyl/engine/internal/mitigate"
 	"github.com/franciscogfsm/Veyl/engine/internal/model"
@@ -85,8 +87,10 @@ type Engine struct {
 	Mit    *mitigate.Manager
 	Audit  *audit.Log
 	Store  store.Store
-	Log    *slog.Logger
-	Now    func() time.Time
+	// Crawlers verifies search and AI crawlers by published IP ranges. Replaceable (tests, sim).
+	Crawlers *crawlers.Registry
+	Log      *slog.Logger
+	Now      func() time.Time
 
 	mu    sync.RWMutex
 	proj  map[string]*runtime
@@ -99,8 +103,13 @@ func New(opt Options, st store.Store, lg *slog.Logger) *Engine {
 	e := &Engine{Opt: opt, Detect: detect.New(detect.DefaultConfig()), Audit: a, Store: st, Log: lg, Now: time.Now,
 		proj: map[string]*runtime{}, subs: map[chan LiveEvent]string{}}
 	a.Now = func() time.Time { return e.Now() }
+	e.Crawlers = crawlers.New()
+	match := func(ip string) (string, bool) { return e.Crawlers.Match(ip) }
+	e.Detect.SetCrawlers(match)
 	e.Mit = mitigate.New(a)
 	e.Mit.Now = func() time.Time { return e.Now() }
+	e.Mit.IsCrawler = match
+	e.Mit.CrawlerRanges = func() []string { return e.Crawlers.GuardPrefixes() }
 	e.Mit.OnChange = func(m model.Mitigation) {
 		if err := st.PutMitigation(m); err != nil {
 			lg.Error("persist mitigation", "err", err)
@@ -144,6 +153,28 @@ func (e *Engine) AddProject(rec store.Project, read, write *vercel.Client) {
 	e.proj[rec.ID] = &runtime{rec: rec, read: read, write: write, norm: telemetry.NewNormalizer(100_000), next: e.Now(),
 		health: Health{RuleLimit: pol.RuleLimit, CanWrite: write != nil, Interval: e.Opt.BaseInterval}}
 	e.mu.Unlock()
+}
+
+// RefreshCrawlers downloads the published crawler ranges and, when they changed,
+// rewrites guard exclusions on every project with write access.
+func (e *Engine) RefreshCrawlers(ctx context.Context, hc *http.Client) error {
+	changed, err := e.Crawlers.Refresh(ctx, hc, crawlers.Operators)
+	if changed {
+		e.mu.RLock()
+		var ids []string
+		for id, r := range e.proj {
+			if r.write != nil {
+				ids = append(ids, id)
+			}
+		}
+		e.mu.RUnlock()
+		for _, id := range ids {
+			if rerr := e.Mit.ResyncGuards(ctx, id); rerr != nil {
+				e.Log.Warn("guard crawler exclusions", "project", id, "err", rerr)
+			}
+		}
+	}
+	return err
 }
 
 func (e *Engine) RemoveProject(id string) {

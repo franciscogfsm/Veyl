@@ -1,189 +1,301 @@
-<p align="center">
-  <img src="brand/banner.png" alt="Veyl: Invisible by design. Stop autonomous threats. Without touching your application." width="100%" />
-</p>
+<div align="center">
+  <img src="brand/icon.svg" width="112" height="112" alt="Veyl icon" />
 
-<p align="center">
-  <b>Veyl makes your Vercel Firewall smarter against autonomous, AI-driven attacks, without adding anything to your request path.</b>
-</p>
+  <h1>Veyl</h1>
 
-<p align="center">
-  <a href="#quickstart">Quickstart</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="docs/benchmarks/RESULTS.md">Benchmarks</a> ·
-  <a href="#honest-limitations">Limitations</a> ·
-  <a href="#self-hosting">Self-hosting</a> ·
-  <a href="SECURITY.md">Security</a>
-</p>
+  <p><strong>Open-source behavioural threat detection for the Vercel Firewall.</strong></p>
 
----
+  <p>Veyl reads what your firewall already sees, spots autonomous attackers by how they behave,<br/>
+  and stops them with native, temporary Vercel rules. No proxy, no DNS change, no SDK, no code.</p>
 
-Veyl is an open-source security intelligence layer. It reads the outcomes your existing firewall already produces, detects the behaviour those rules miss (probing, persistence, adaptation after a block, coordinated campaigns), and, only when you authorize it, compiles native, temporary firewall policy that **Vercel** enforces.
+  <p>
+    <a href="https://github.com/franciscogfsm/Veyl/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/franciscogfsm/Veyl?label=stars&color=e3b341" /></a>
+    <a href="https://github.com/franciscogfsm/Veyl/commits/main"><img alt="last commit" src="https://img.shields.io/github/last-commit/franciscogfsm/Veyl?label=updated&color=0a84ff" /></a>
+    <a href="LICENSE"><img alt="licence Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-6193aa" /></a>
+    <img alt="Go stdlib only" src="https://img.shields.io/badge/Go-stdlib%20only-00ADD8?logo=go&logoColor=white" />
+    <img alt="Docker ready" src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white" />
+    <img alt="self-hosted" src="https://img.shields.io/badge/self--hosted-100%25-34c759" />
+    <img alt="request path" src="https://img.shields.io/badge/request%20path-0%20hops-0b1017" />
+  </p>
 
-- **No proxy, middleware, DNS change, SDK or code change.** Veyl talks to the Vercel API, never to your users.
-- **Shadow Mode by default.** It records what it *would* have done, with evidence, before it is ever allowed to do anything.
-- **Detects attacks, not AI.** ChatGPT, search crawlers and your customers keep working. Veyl scores behaviour, never user agents or "AI".
-- **Protection Delta.** Measures exactly what Veyl found that your firewall did not stop, and never takes credit for what Vercel already blocked.
+  <h3><a href="#quick-start">Run it locally in 2 minutes →</a></h3>
 
-<p align="center"><img src="docs/screenshots/landing.png" alt="Veyl landing page" width="100%" /></p>
+  <sub>Docker · Any Vercel plan with firewall API access · Read-only by default · Shadow Mode first</sub>
 
-## Why this exists
+  <br/><br/>
 
-Autonomous pentesting agents don't behave like scanners. They browse like a user, guess frameworks, get blocked, and **adapt**: they move to `.env`, backups and traversal payloads your rules don't cover. Per-request WAF rules see each request in isolation. Veyl sees the sequence of outcomes across time, sources and sites, and feeds what it learns back into the same WAF.
+  <img src="docs/screenshots/landing.png" width="900" alt="Veyl landing page" />
+
+  <p>
+    <a href="#why-veyl">Why Veyl</a> ·
+    <a href="#how-it-works">How it works</a> ·
+    <a href="#screenshots">Screenshots</a> ·
+    <a href="#quick-start">Quick start</a> ·
+    <a href="#benchmarks">Benchmarks</a> ·
+    <a href="#security">Security</a> ·
+    <a href="#honest-limitations">Limitations</a> ·
+    <a href="#documentation">Docs</a>
+  </p>
+</div>
+
+<br/>
+
+Autonomous attack tooling doesn't behave like a scanner. It browses like a user, guesses your framework, gets blocked, and **adapts**: it moves on to `.env`, backups and traversal payloads your rules don't cover. Vercel's WAF judges each request on its own, so that pattern gets through.
+
+Veyl watches the pattern. It runs **beside** your request path, never in it: it reads the Vercel Firewall API, correlates outcomes across time, sources and sites, and writes the answer back into that same firewall as a native rule that expires on its own. If Veyl goes offline, your application doesn't notice.
+
+## Why Veyl
+
+- **Off-path by design.** No proxy, middleware, DNS change or SDK. Your traffic never reaches Veyl.
+- **Detects attacks, not AI.** Veyl never blocks a user agent or a fingerprint. ChatGPT, Claude, Googlebot and your customers keep working.
+- **Protection Delta.** See exactly what Veyl caught that your firewall missed. Threats Vercel already stopped are never counted as Veyl's.
+- **Attack Replay.** Scrub through an attack exactly as far as the evidence goes, without invented timestamps.
+- **Shadow Mode first.** Every decision is recorded and explained before anything is enforced.
+- **Free to run.** Only free Vercel endpoints and free rule types. Veyl never enables a priced feature.
+- **Fully open source.** The engine, the dashboard and the benchmark are all in this repository under Apache-2.0.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  C[Clients] --> F[Vercel Edge + Firewall] --> A[Your app]
+  C[People · AI assistants · crawlers · attackers] --> F[Vercel Edge + Firewall] --> A[Your app]
   F -. "events API (read)" .-> V[Veyl engine]
   V -. "native rules (write, optional)" .-> F
-  V --> DB[(Supabase Postgres · RLS)]
+  V --> DB[(SQLite · WAL)]
   V --> D[Dashboard]
 ```
 
-**1. Read what Vercel already knows.** `GET /v1/security/firewall/events` returns policy-level aggregates (rule × source IP × host × action, with counts and windows) on every plan, without Observability Plus. Full findings, including what the API does *not* expose: [`docs/research.md`](docs/research.md).
+1. **Read what Vercel already knows.** `GET /v1/security/firewall/events` returns policy-level aggregates (rule × source IP × host × action, with counts and windows) on every plan, without Observability Plus. What the API does *not* expose is documented in [docs/research.md](docs/research.md).
+2. **Sensors, not proxies.** Allowed traffic only appears in that API if a rule matched it, so Veyl installs a few custom rules with the **`log`** action (`veyl:sensor:*`). Log rules never change how a request is handled, are free on every plan, and make reconnaissance visible per source: secrets (`.env`, `.git`), traversal and injection markers, exploit payloads in common query parameters (SQLi, XSS, template injection, SSRF) and unsigned `alg: none` JWTs, the internal Next.js `x-middleware-subrequest` header sent from outside, API specs, GraphQL introspection and source maps (context only), backups, admin panels, auth failures and 404 enumeration. On Hobby's 3 custom rules, all three go to the high-precision families (secret files, exploit payloads, backups and traversal merged) and enforcement uses free project IP blocks instead of a rule. The plan says what was left out.
+3. **Deterministic, explainable detection.** Signals fall into independence classes: *content, breadth, volume, behaviour (repetition, persistence and adaptation against your firewall, credential attacks), correlation (rotating IPs and cross-site) and tooling*.
+   - **High confidence** needs a score of 60+ across three classes, or repeated high-precision probing such as secrets, backups or traversal payloads requested again and again.
+   - **Rotating IPs and agent swarms are linked.** Sources probing overlapping family sets form a campaign. Sources starting dense, high-precision probing within the same 10 minutes form a swarm, even when every sub-agent takes a different vulnerability class. On plans with a 404 sensor, a small source that only probes, in step with sources already proven high, is an `accomplice`.
+   - **Reading the API map, then walking IDs** (`api_enumeration`): a spec, introspection or source-map request followed by 15+ refusals and 10+ misses.
+   - **Payloads refused again and again** (`auth_bypass`): exploit payloads together with 401/403 responses mean forged tokens, object-ID guessing or injection into login. Search terms that merely quote a payload (`union select`) never link sources or override the crawl-pattern cap.
+   - **Volume alone never reaches high.** 404s, 401s and `/admin` hits cannot do it at any volume.
+   - **Every signal is explained:** what was observed, why it matters and what remains uncertain. There is no LLM inference.
+4. **Never block good bots.** Googlebot, Bingbot, Applebot, DuckDuckBot, GPTBot, OAI-SearchBot, ChatGPT-User, PerplexityBot, Perplexity-User, CCBot and Google's fetchers are verified against the **IP ranges their operators publish**, refreshed daily (about 3,200 prefixes). User agents are not used: they can be spoofed, and the events API doesn't expose them.
+   - **Verified crawlers** are capped at low confidence, never recommended for mitigation, refused by the mitigation manager and excluded from every guard rule. A fake Googlebot is still caught.
+   - **Crawlers without published ranges** are protected by behaviour. Four or fewer probe hits, a few more spread thinly (under one per 4 minutes), or probes buried among ordinary 404s look like following spam links, and confidence is capped at medium.
+5. **Enforce through the native firewall, when you say so.**
+   - **Guards (preferred):** promote a high-precision sensor family into a native `deny` rule. The default denies **the probe request only**, so a crawler that follows one spam link to `/.env` is never banned from your site. Optionally a persistent action also blocks the source for a fixed period, and Vercel expires that block itself. Your allowlist and verified crawlers are compiled into every guard.
+   - **IP mitigations** (Approval or Enforce mode): all IPs compile into **one** `veyl:enforce` rule, never one rule per IP. On Hobby they become project IP blocks (up to 10, marked `veyl:enforce` in their notes), so no custom rule is spent on enforcement. Single public IPs only, a 1-hour TTL, a 20-per-hour circuit breaker, idempotent sync and a one-call kill switch.
 
-**2. Sensors, not proxies.** Allowed traffic only appears in that API if some rule matched it. So Veyl installs a few custom rules with the **`log`** action. Log rules never change how a request is handled, are free on every plan, and make reconnaissance visible per source: secrets (`.env`, `.git`), traversal and injection markers, backups, admin panels, auth failures, and 404 enumeration. Rule capacity is planned automatically. On Hobby's 3 rules, families are merged and the plan says which lost attribution.
+Veyl only ever creates, edits or deletes rules named `veyl:*`. Your own rules are untouched, and that is enforced in code and covered by tests.
 
-**3. Deterministic, explainable detection.** Signals fall into independence classes: *content, breadth, volume, behaviour (persistence and adaptation against your firewall), correlation (rotating IPs and cross-site), tooling*. High confidence requires a score ≥ 60 across **three** classes, including content or behaviour. One loud signal never blocks anyone. Every signal states what was observed, why it matters, and what remains uncertain. There is no LLM inference.
-
-**4. Enforce through the native firewall, when you say so.**
-- **Guards (preferred):** promote a sensor family that Shadow Mode showed is clean into a native `deny` rule with a **persistent action**. Vercel blocks the source for a fixed period and expires the block itself, even if Veyl is offline. Your allowlist is compiled into every guard.
-- **IP mitigations** (Approval or Enforce mode): all IPs compile into **one** `veyl:enforce` rule (up to 25 × 75 addresses), never one rule per IP. Single public IPs only, a 1-hour TTL, a 20-per-hour circuit breaker, idempotent sync, and a one-call kill switch.
-- Veyl only ever touches rules named `veyl:*`. That is enforced in code and covered by tests.
-
-## Screens
-
-| Protection Delta | Attack Replay |
-|---|---|
-| <img src="docs/screenshots/protection-delta.png" alt="Protection Delta" /> | <img src="docs/screenshots/attack-replay.png" alt="Attack Replay paused mid-attack" /> |
-| **Evidence Inspector** | **Overview (light)** |
-| <img src="docs/screenshots/evidence.png" alt="Evidence Inspector" /> | <img src="docs/screenshots/overview-light.png" alt="Overview, light theme" /> |
-| **Live Activity** | **Firewall Policies** |
-| <img src="docs/screenshots/live-activity.png" alt="Live Activity" /> | <img src="docs/screenshots/firewall-policies.png" alt="Firewall Policies" /> |
-
-**Attack Replay** draws provider aggregation windows as windows, because Veyl never sees individual requests and never invents their timing. It separates observed aggregates, Vercel's outcomes, Veyl's inferences, hypothetical Shadow actions (hollow ◇) and confirmed enforcement (solid ◆). Deep-link any moment with `?at=<minutes>`.
-
-The public demo (`/demo`) shows the **real engine's output** on clearly labelled synthetic traffic. Every IP is an RFC 5737 documentation address.
-
-## Benchmarks
-
-`go run ./cmd/veyl-bench` runs the real engine over HTTP against a simulated Vercel provider with modeled native rules. The traffic includes people, AI assistants, an AI crawler, search engines, a broken integration, an uptime monitor, an **authorized** pentest, and seven attacker profiles, across 5 seeds. **Every number is synthetic.** These are not production measurements.
-
-| Scenario | Fully stopped: Vercel alone | Vercel + Veyl | Benign requests blocked | Agent detected after first contact |
-|---|---|---|---|---|
-| Read-only (no sensors) | 10 / 50 | 10 / 50 | 0 | not detected |
-| Shadow Mode with sensors | 10 / 50 | 45 / 50 flagged | 0 | ~13 min (incl. 60 s provider delay) |
-| Guards (persistent actions) | 10 / 50 | 50 / 50 stopped | 0 | blocked at ~12 min |
-
-- **Read-only mode alone adds no detections.** Sensors are what make Veyl useful.
-- A deliberately low-and-slow prober (one `.env` request every 20 minutes) stays below high confidence by design. Guards catch it.
-- **Outage behaviour:** during a 90-minute Veyl outage, IP-list mitigations left ~2,200 stale IP-minutes. Guards left zero, assuming Vercel expires persistent actions natively, as documented. This is not measured live.
-- **Scale:** the detection engine processed 10,000 simulated projects at 7–15 µs per project-poll (varies between runs) with ~330 MB of state. Veyl's cost scales with *projects and matched rows*, not customer request volume. In practice, provider API quotas bind long before CPU: about 72 API calls per project-hour.
-
-Full tables, methodology and reproduction: [`docs/benchmarks/RESULTS.md`](docs/benchmarks/RESULTS.md).
-
-## Quickstart
-
-**Try it with no Vercel account.** This runs the real engine against the simulated provider:
-
-```bash
-cd engine && go run ./cmd/veyl serve --sim     # API :8080, admin token "dev"
-cd web && npm ci && npm run dev                # http://localhost:3000
-```
-
-Open `/demo` for the public demo, or `/login` → *Self-hosted engine token* → `dev` for the live console against the simulated provider.
-
-**Connect a real project**, in under a minute:
-
-1. *Connect Vercel* → authorize **Firewall: Read Only**.
-2. Pick a project. Shadow Mode starts and nothing changes.
-3. Optional: authorize **Firewall: Read and Write** separately to install the log-only sensors.
-4. When the evidence earns it: Approval mode, or promote a guard.
-
-Disconnecting removes every `veyl:*` rule and revokes the grant.
-
-## Self-hosting
-
-```bash
-cp .env.example .env
-docker compose run --rm engine keygen >> .env            # VEYL_MASTER_KEYS
-echo "VEYL_ADMIN_TOKEN=$(openssl rand -hex 32)" >> .env
-docker compose up -d                                     # engine :8080, dashboard :3000
-docker compose --profile tls up -d                       # + automatic HTTPS via Caddy
-```
-
-- Oracle Cloud Always Free (ARM64) guide: [`deploy/oracle-cloud.md`](deploy/oracle-cloud.md). The same steps work on any small VPS.
-- Multi-tenant hosted mode: apply [`supabase/migrations`](supabase/migrations), set `VEYL_STORE=supabase`, and deploy `web/` to Vercel.
-- Every variable is documented in [`.env.example`](.env.example).
-
-| Variable | Purpose |
-|---|---|
-| `VEYL_MASTER_KEYS` | AES-256-GCM keyring for provider credentials (`id:base64[,old-id:base64]`, rotatable) |
-| `VEYL_ADMIN_TOKEN` | Self-hosted login |
-| `VEYL_STORE`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Persistence (memory or Supabase) |
-| `VEYL_VERCEL_{READ,WRITE}_CLIENT_{ID,SECRET}`, `VEYL_OAUTH_REDIRECT_URL` | Sign in with Vercel (two apps: read-only and read-write) |
-| `VEYL_APP_ORIGIN` | Dashboard origin (CORS, OAuth return) |
-| `NEXT_PUBLIC_VEYL_API_URL`, `NEXT_PUBLIC_SUPABASE_*` | Dashboard build-time config |
-
-## Security model
-
-Veyl is security software, and you should be able to evaluate it without trusting it with production traffic. It is never in the request path.
-
-- **Credentials:** AES-256-GCM encrypted, bound to their row, rotatable keyring, and never returned by the API or sent to the browser.
-- **Tenant isolation:** server-side scoping on every route (tested), plus Postgres RLS. The credentials table has no client access at all.
-- **Audit:** hash-chained and append-only, enforced by a DB trigger.
-- **Privacy:** no bodies, headers, cookies or credentials. Incidents expire after 30 days, and IPs are HMAC-pseudonymized after 7. Tenant erasure takes one call.
-
-Threat model and reporting: [`SECURITY.md`](SECURITY.md).
-
-## Honest limitations
-
-- The events API has **no paths, user agents, JA4 or per-request timestamps**. Veyl cannot reconstruct request sequences and does not pretend to.
-- Detection is delayed by provider telemetry. Veyl is a fast second line of defense, not an inline WAF.
-- Sources are IPs. NAT, VPNs and residential proxies merge or split real actors.
-- IP-list mitigations need Veyl to remove them. Guards do not.
-- **Not yet validated against a live Vercel account:** event freshness, `actionDuration` strings, and `response_code`/`raw_path` semantics in log rules. Those sensor families are marked *experimental*. No production account was connected during development.
-- Plan tier (and therefore rule capacity) is set by the user, because the API doesn't clearly expose it.
-- Veyl does not identify specific offensive tools. "Consistent with adaptive tooling" is as far as the evidence goes.
-- The name "Veyl" is provisional, pending trademark availability.
-
-## Supported provider capabilities
+<details>
+<summary><b>Supported Vercel capabilities</b></summary>
 
 | | Status |
 |---|---|
 | Firewall events (read) | ✅ used for all detection |
 | Firewall config (read) | ✅ rule attribution, capacity, drift |
 | Custom rules: `log` sensors | ✅ |
-| Custom rules: `deny` + persistent action (guards) | ✅ Pro/Enterprise for persistent actions |
+| Custom rules: `deny` + persistent action (guards) | ✅ persistent actions need Pro or Enterprise |
 | Single `veyl:enforce` IP-list rule | ✅ |
 | Observability query API | ❌ requires Observability Plus |
-| Log Drains | ❌ paid; out of scope |
-| Rate limiting, managed rulesets, bot conditions | ❌ priced features; never enabled |
+| Log Drains | ❌ paid, out of scope |
+| Rate limiting, managed rulesets, bot conditions | ❌ priced features, never enabled |
 
-## Project layout
+</details>
+
+## Screenshots
+
+All console screenshots come from the public demo: the real engine's output on clearly labelled synthetic traffic. Every IP is an RFC 5737 documentation address.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/protection-delta.png" alt="Protection Delta" /><br/><sub><b>Protection Delta</b>: what got past your firewall</sub></td>
+    <td width="50%"><img src="docs/screenshots/attack-replay.png" alt="Attack Replay paused mid-attack" /><br/><sub><b>Attack Replay</b>: an attack, exactly as far as the evidence goes</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/evidence.png" alt="Evidence Inspector" /><br/><sub><b>Evidence Inspector</b>: every signal, with its uncertainty</sub></td>
+    <td><img src="docs/screenshots/overview-light.png" alt="Overview, light theme" /><br/><sub><b>Overview</b>: threats and outcomes at a glance, in light or dark</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/live-activity.png" alt="Live Activity" /><br/><sub><b>Live Activity</b>: decisions as they happen</sub></td>
+    <td><img src="docs/screenshots/firewall-policies.png" alt="Firewall Policies" /><br/><sub><b>Firewall Policies</b>: sensors, guards and expiries</sub></td>
+  </tr>
+</table>
+
+**Attack Replay** draws provider aggregation windows as windows, because Veyl never sees individual requests and never invents their timing. It separates observed aggregates, Vercel's outcomes, Veyl's inferences, hypothetical Shadow actions (hollow ◇) and confirmed enforcement (solid ◆). Deep-link any moment with `?at=<minutes>`.
+
+## Quick start
+
+### Try it with no Vercel account
+
+This runs the real engine against the built-in simulated provider:
+
+```bash
+cd engine && go run ./cmd/veyl serve --sim     # API on :8080, admin token "dev"
+cd web && npm ci && npm run dev                # http://localhost:3000
+```
+
+Open `/demo` for the public demo, or go to `/login` → *Self-hosted engine token* → `dev` for the live console.
+
+### Deploy: API on a VPS, dashboard on Vercel
+
+The engine is one Go binary with an embedded SQLite database. It runs comfortably on a VM with 2 vCPU and 1 GB of RAM. Compose starts the engine plus Caddy, which handles automatic HTTPS. Point a DNS record at the VM first.
+
+```bash
+git clone https://github.com/franciscogfsm/Veyl && cd Veyl
+cp .env.example .env                       # VEYL_API_DOMAIN, VEYL_APP_ORIGIN
+docker compose run --rm engine keygen      # paste into .env as VEYL_MASTER_KEYS
+docker compose up -d                       # https://<VEYL_API_DOMAIN>/healthz
+```
+
+Deploy `web/` to Vercel with `NEXT_PUBLIC_VEYL_API_URL=https://<VEYL_API_DOMAIN>`. Open `/login`, create your account, then set `VEYL_ALLOW_SIGNUP=false` unless you want public sign-ups. Full guide, including backups and restore: [deploy/vps.md](deploy/vps.md).
+
+> [!IMPORTANT]
+> Back up `VEYL_MASTER_KEYS`. Without it, stored Vercel credentials cannot be decrypted and every connection must be re-authorized.
+
+**Storage:** `/data/veyl.db` lives in the `veyl_data` volume. It uses WAL mode, a single batched writer, prepared statements, automatic versioned migrations, hourly retention and daily `VACUUM INTO` snapshots in `/data/backups`. The `store.Store` interface is the only thing the engine depends on, so a PostgreSQL implementation can be added later without other changes.
+
+### Connect a real project
+
+1. **Connect Vercel** and authorize **Firewall: Read Only**.
+2. Pick a project. Shadow Mode starts and nothing changes on your firewall.
+3. Optional: authorize **Firewall: Read and Write** separately to install the log-only sensors.
+4. When the evidence earns it, switch to Approval mode or promote a guard.
+
+Disconnecting removes every `veyl:*` rule and revokes the grant.
+
+### Configuration
+
+| Variable | Purpose |
+|---|---|
+| `VEYL_MASTER_KEYS` | AES-256-GCM keyring for provider credentials (`id:base64[,old-id:base64]`, rotatable) |
+| `VEYL_API_DOMAIN` | Public API hostname (Caddy obtains the certificate) |
+| `VEYL_ALLOW_SIGNUP` | Open email + password registration (`true`/`false`) |
+| `VEYL_ADMIN_TOKEN` | Optional single-tenant admin token (≥ 24 chars) |
+| `VEYL_DB_PATH`, `VEYL_BACKUP_DIR`, `VEYL_BACKUP_EVERY`, `VEYL_BACKUP_KEEP` | SQLite location and snapshot schedule (Compose sets sensible defaults) |
+| `VEYL_VERCEL_{READ,WRITE}_CLIENT_{ID,SECRET}`, `VEYL_OAUTH_REDIRECT_URL` | Sign in with Vercel (two apps: read-only and read-write) |
+| `VEYL_APP_ORIGIN` | Dashboard origin(s), comma-separated (CORS, OAuth return) |
+| `NEXT_PUBLIC_VEYL_API_URL` | Dashboard build-time config: the engine's HTTPS URL |
+| `NEXT_PUBLIC_SITE_URL` | Public dashboard URL for canonical links, the sitemap and social cards |
+
+Every variable is documented in [.env.example](.env.example).
+
+## Benchmarks
+
+`go run ./cmd/veyl-bench` runs the real engine over HTTP against a simulated Vercel provider with modeled native rules. The traffic covers people, AI assistants, an AI crawler, search engines, a broken integration, an uptime monitor, an **authorized** pentest and seven attacker profiles, across 5 seeds.
+
+| Scenario | Fully stopped: Vercel alone | Vercel + Veyl | Benign requests blocked | Agent detected after first contact |
+|---|---|---|---|---|
+| Read-only (no sensors) | 10 / 50 | 10 / 50 | 0 | not detected |
+| Shadow Mode with sensors | 10 / 50 | 45 / 50 flagged | 0 | ~13 min (incl. 60 s provider delay) |
+| Guards (persistent actions) | 10 / 50 | **50 / 50 stopped** | 0 | blocked at ~12 min |
+
+- **Read-only mode alone adds no detections.** Sensors are what make Veyl useful.
+- A deliberately low-and-slow prober (one `.env` request every 20 minutes) stays below high confidence by design. Guards deny its requests.
+- **Outage behaviour:** during a 90-minute Veyl outage, IP-list mitigations left about 2,400 stale IP-minutes. Guards left zero, assuming Vercel expires persistent actions natively, as documented. This is not measured live.
+- **Scale:** the engine processed 10,000 simulated projects at 7–15 µs per project-poll with about 330 MB of state. A 5,000-IP botnet on one project costs 56 ms per poll (it was 3.2 s before fingerprint grouping), and a day of 300 new IPs a minute holds about 18 MB per project. Cost scales with projects and matched rows, not with your request volume. Provider API quotas bind long before CPU, at about 72 API calls per project-hour.
+
+### Scenario suite: 16,000 randomized scenarios, AI pentest agents included
+
+`go run ./cmd/veyl-scenarios` generates randomized environments and populations from about 50 archetypes. Environments vary plan, customer rules, provider delay and window, poll rate and API failures.
+
+- **Benign:** verified Google, Bing, Apple, OpenAI and Perplexity fleets following spam links, unverified AI crawlers, SEO tools, developer-blog readers searching for `union select`, Playwright CI runs, developers testing their API with curl, and crowds that look like attacks: a bad deploy sending hundreds of users into 404s, a viral link to `/.env` clicked once by hundreds of people, webhook retries after a secret rotation, an archive crawler replaying dead links, and an office NAT with a security team behind one IP.
+- **Classic attackers:** scanners, campaigns, harvesters, brute force, fake Googlebots and adaptive agents.
+- **AI pentest agents**, modeled on Theori's ARTEX measurements, Stanford's ARTEMIS study, Fang et al.'s website-hacking agents and the LLM pentest-agent surveys: ARTEX on defaults and tuned, LLM web hackers, API recon agents, sub-agent swarms on separate proxies, proxy-rotating agents, JWT forgers, Next.js-header sprayers and slow agents that think for most of an hour.
+- **Mass-scan botnets:** 40-400 IPs sharing a path list, each sending a few probes for 1-4 minutes.
+- **Benign lookalikes for those:** API consumers fetching the spec, GraphQL developers running introspection, staff with source maps open.
+
+Results on 10,000 fresh seeds (2.58 million synthetic actors, Shadow Mode, no guards):
+
+| | Pro | Enterprise | Hobby (3 rules) |
+|---|---:|---:|---:|
+| Classic attackers caught | **99.7%** | **99.7%** | 89.8% |
+| Benign clients flagged | **0** | **0** | **0** |
+| Verified crawlers flagged or above low confidence | 0 | 0 | 0 |
+
+| AI pentest agent (all plans) | Caught |
+|---|---:|
+| ARTEX defaults: path enumeration in think-then-burst cycles | **99.7%** |
+| Next.js middleware-bypass header sprayer | **97%** (99.7% with request-only guards) |
+| Slow agent: 45+ minutes, three quarters of it thinking | **94%** (95% with guards) |
+| ARTEX tuned: ~111 targeted payload requests in 20 min | **82%** (83% with guards) |
+| JWT forger: unsigned tokens, object-ID guessing | **82%** (88% with guards) |
+| LLM web hacker: site and spec recon, then payloads at forms | **80%** (85% with guards) |
+| API recon agent: spec and introspection, then object-ID guessing | 67% (70% with guards) |
+| Proxy-rotating agent: up to 9 IPs, 2-4 requests each | 66% (79% with guards) |
+| Sub-agent swarm: one vulnerability class per proxy IP | 64% |
+| Mass-scan botnet IP (2-4 probes each) | 54% (83% with guards) |
+
+Across the 14,000 scenarios run in the recommended configurations (Shadow, Enforce, and Enforce with request-only guards), no benign client was flagged or denied a real page. That includes 348,284 users in deploy 404 storms, 263,736 viral-link clickers and 4,960 office NATs; before this release's rules the office NAT alone was flagged in 841 of 2,000 scenarios. Two comparison runs show the trade-offs that are off by default:
+
+- **1-hour persistent-block guards** added no recall but banned 14,002 benign clients for an hour, 12,826 of them people who clicked a viral link once.
+- **A payload guard** lifts swarm, API recon and rotating-agent detection to 78-88%, but denied 716 developer-blog readers, 131 curl-testing developers and 432 office NATs a real page.
+
+Blind spots are reported, not hidden: single-request residential botnets, credential stuffing across rotating IPs, very slow probing, and swarm, rotation or botnet IPs that send only one or two probes or one family, and office NATs of more than roughly 900 people (allowlist them). A regression gate in `go test` asserts zero false positives and per-type detection floors on every change. Full report: [docs/benchmarks/SCENARIOS.md](docs/benchmarks/SCENARIOS.md).
+
+> [!NOTE]
+> **Every number is synthetic.** These figures measure the detection logic under a modeled firewall, not real Vercel traffic. Full tables, methodology and reproduction: [docs/benchmarks/RESULTS.md](docs/benchmarks/RESULTS.md) and [docs/benchmarks/SCENARIOS.md](docs/benchmarks/SCENARIOS.md).
+
+## Security
+
+Veyl is security software, and you should be able to evaluate it without trusting it with production traffic. It is never in the request path.
+
+- **Read-only by default.** Write access is a separate authorization you can skip.
+- **Credentials:** AES-256-GCM encrypted, bound to their row, rotatable keyring, and never returned by the API or sent to the browser.
+- **Accounts:** argon2id password hashes. Sessions are opaque 256-bit tokens, and only their SHA-256 is stored. Login is rate-limited per IP and per account.
+- **Tenant isolation:** server-side scoping on every route and every storage query (tested). The database file is reachable only by the engine.
+- **Audit:** SHA-256 hash-chained and append-only, enforced by a DB trigger.
+- **Privacy:** no bodies, headers, cookies or credentials. Incidents expire after 30 days and IPs are HMAC-pseudonymized after 7. Tenant erasure takes one call.
+- **Fully reversible:** a one-call kill switch, and disconnecting removes every Veyl rule.
+
+Found a vulnerability? Please report it privately through GitHub's private vulnerability reporting. The policy and full threat model are in [SECURITY.md](SECURITY.md).
+
+## Honest limitations
+
+- The events API has **no paths, user agents, JA4 or per-request timestamps**. Veyl cannot reconstruct request sequences and does not pretend to.
+- Detection is delayed by provider telemetry. Veyl is a fast second line of defence, not an inline WAF.
+- Sources are IPs. NAT, VPNs and residential proxies can merge or split real actors.
+- IP-list mitigations need Veyl to remove them. Guards do not.
+- Crawlers that publish no IP ranges can only be protected by behaviour. A crawler that repeatedly requests secret files looks like an attacker, because it behaves like one.
+- Google's user-triggered fetchers are verified and therefore never blocked, even though anyone can point them at a URL. That trade-off favours SEO.
+- On Hobby (3 custom rules), 404, 401 and `/admin` sensors don't fit, so login brute force and enumeration are invisible there. Hobby enforcement holds at most 10 IPs (the plan's IP block limit, shared with your own blocks).
+- How the events API reports requests denied by project IP blocks has not been verified against a live account. Detection does not depend on it.
+- The `exploit_payload` sensor uses `query` conditions with the `re` operator and an Authorization `header` condition. Their acceptance and matching semantics are validated against the API schema only, not a live account. Payloads in POST bodies, in parameters with other names, or in cookies are not seen.
+- The `framework_probe` (header exists) and `recon_artifacts` (`query` key `query`) conditions are validated against the API schema only. GraphQL introspection sent in a POST body is not seen.
+- AI agent models are built from published lab measurements and papers (ARTEX, ARTEMIS, Fang et al., Palisade's honeypot, LLM pentest-agent surveys), not captured intrusions. Palisade found AI hacking agents real but rare in the wild in 2024-25. Seconds-level timing (the think-then-burst rhythm) is invisible in Vercel's aggregate events, so Veyl does not use it.
+- **Not yet validated against a live Vercel account:** event freshness, `actionDuration` strings, and `response_code` / `raw_path` semantics in log rules. Those sensor families are marked *experimental*.
+- Plan tier, and therefore rule capacity, is set by the user, because the API doesn't clearly expose it.
+- Veyl does not identify specific offensive tools. "Consistent with adaptive tooling" is as far as the evidence goes.
+
+## Documentation
+
+- **How Veyl works**, served at `/docs`: architecture, telemetry, sensors, detection, Shadow Mode, enforcement, self-hosting and the engine API
+- [Research notes](docs/research.md): what the Vercel Firewall API does and doesn't expose
+- [Benchmark results](docs/benchmarks/RESULTS.md)
+- [Scenario suite](docs/benchmarks/SCENARIOS.md)
+- [Deploying on a VPS](deploy/vps.md)
+- [Security policy and threat model](SECURITY.md)
+
+### Repository layout
 
 ```
 engine/    Go (stdlib only): vercel client · telemetry · sensor compiler · detect · delta
            · mitigate · audit · oauth · api · sim (fake provider) · bench
-web/       Next.js 16 · Tailwind 4 · Motion: landing, docs, demo, console (14 screens)
-supabase/  schema, RLS, retention
-deploy/    Caddy, Oracle Cloud guide · docker-compose.yml at the root
-brand/     logo, wordmarks, animated mark, banner, social preview
+web/       Next.js 16 · Tailwind 4 · Motion: landing, docs, demo and console
+deploy/    Caddy config, VPS guide · docker-compose.yml at the root
+docs/      Research, benchmarks, screenshots
+brand/     Logo, wordmarks, animated mark, banner, social preview
 ```
 
 ## Roadmap
 
-- Validate sensor semantics and freshness against live accounts, then lift the *experimental* flags.
-- Vercel Marketplace integration for one-click install.
-- Customer-defined decoy paths as optional sensor families (no application changes, log-only).
-- Calibrate signal weights from reviewed labels (per-tenant, opt-in).
-- Webhook and Slack notifications. Persistent multi-node scheduling.
+- [ ] Validate sensor semantics and freshness against live accounts, then lift the *experimental* flags
+- [ ] Vercel Marketplace integration for one-click install
+- [ ] Customer-defined decoy paths as optional, log-only sensor families
+- [ ] Calibrate signal weights from reviewed labels (per tenant, opt-in)
+- [ ] Webhook and Slack notifications
+- [ ] Persistent multi-node scheduling
 
 ## Contributing
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md). Detection changes must come with before/after benchmark rows.
+Issues and pull requests are welcome. Veyl's bar: every claim is measured, every decision is explained, and nothing touches a customer's traffic. Run `sh scripts/check.sh` (gofmt, go vet, go test, tsc, eslint, next build) and read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR.
 
-## License
+## Licence
 
-[Apache-2.0](LICENSE). Not affiliated with or endorsed by Vercel.
+[Apache-2.0](LICENSE). "Veyl" is a provisional name pending trademark availability. Not affiliated with Vercel.

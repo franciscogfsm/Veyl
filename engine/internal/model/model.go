@@ -140,6 +140,7 @@ type Incident struct {
 	TenantID     string            `json:"tenantId"`
 	ProjectID    string            `json:"projectId"`
 	Source       string            `json:"source"`
+	Crawler      string            `json:"crawler,omitempty"` // verified crawler operator (published IP ranges)
 	CampaignID   string            `json:"campaignId,omitempty"`
 	FirstSeen    time.Time         `json:"firstSeen"`
 	LastSeen     time.Time         `json:"lastSeen"`

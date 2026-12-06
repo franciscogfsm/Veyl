@@ -2,6 +2,8 @@ package mitigate
 
 import (
 	"context"
+	"fmt"
+	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
 	"net/netip"
 	"strings"
 	"testing"
@@ -22,6 +24,7 @@ type fakeFW struct {
 func (f *fakeFW) GetConfig(context.Context, string) (*vercel.Config, error) {
 	c := f.cfg
 	c.Rules = append([]vercel.Rule(nil), f.cfg.Rules...)
+	c.IPs = append([]vercel.IPRule(nil), f.cfg.IPs...)
 	return &c, nil
 }
 
@@ -42,6 +45,18 @@ func (f *fakeFW) Patch(_ context.Context, _ string, op vercel.PatchOp) error {
 				r := op.Value.(vercel.Rule)
 				r.ID = f.cfg.Rules[i].ID
 				f.cfg.Rules[i] = r
+			}
+		}
+	case "ip.insert":
+		b := op.Value.(vercel.IPRule)
+		f.next++
+		b.ID = fmt.Sprintf("ip_%d", f.next)
+		f.cfg.IPs = append(f.cfg.IPs, b)
+	case "ip.remove":
+		for i := range f.cfg.IPs {
+			if f.cfg.IPs[i].ID == op.ID {
+				f.cfg.IPs = append(f.cfg.IPs[:i], f.cfg.IPs[i+1:]...)
+				break
 			}
 		}
 	case "rules.remove":
@@ -213,13 +228,13 @@ func TestApplyFailureKeepsProposal(t *testing.T) {
 func TestSensorsCapacityAndUninstall(t *testing.T) {
 	ctx := context.Background()
 	m, fw, _ := setup(t, model.ModeShadow, true)
-	m.projects["p1"].policy.RuleLimit = 5 // 1 customer + 1 reserved => 3 sensor slots
+	m.projects["p1"].policy.RuleLimit = 4 // 1 customer + 1 reserved => 2 sensor slots
 	res, err := m.InstallSensors(ctx, "p1", "test", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Inserted) != 3 || len(res.Plan.Merged) == 0 {
-		t.Fatalf("expected 3 rules incl. a merged one, got %+v", res)
+	if len(res.Inserted) != 2 || len(res.Plan.Merged) == 0 {
+		t.Fatalf("expected 2 rules incl. a merged one, got %+v", res)
 	}
 	for _, r := range fw.cfg.Rules {
 		if strings.HasPrefix(r.Name, "veyl:sensor:") && r.Action.Mitigate.Action != "log" {
@@ -234,7 +249,7 @@ func TestSensorsCapacityAndUninstall(t *testing.T) {
 		t.Fatal("sensor install not idempotent")
 	}
 	removed, _ := m.Uninstall(ctx, "p1", "test")
-	if len(removed) != 3 || len(fw.cfg.Rules) != 1 || fw.cfg.Rules[0].ID != "cust_1" {
+	if len(removed) != 2 || len(fw.cfg.Rules) != 1 || fw.cfg.Rules[0].ID != "cust_1" {
 		t.Fatalf("uninstall must remove only veyl rules: %v %+v", removed, fw.cfg.Rules)
 	}
 }
@@ -287,5 +302,92 @@ func TestGuardExcludesAllowlist(t *testing.T) {
 		if last.Type != "ip_address" || !last.Neg || last.Op != "inc" {
 			t.Fatalf("guard group lacks allowlist exclusion: %+v", g)
 		}
+	}
+}
+
+func TestGuardsSpareVerifiedCrawlers(t *testing.T) {
+	m, _, _ := setup(t, model.ModeShadow, true)
+	var many []string // more than one condition's worth of ranges (75 values per condition)
+	for i := range 200 {
+		many = append(many, fmt.Sprintf("2001:db8:%x::/48", i))
+	}
+	m.CrawlerRanges = func() []string { return many }
+	m.IsCrawler = func(ip string) (string, bool) { return "Googlebot", ip == "203.0.113.5" }
+
+	r, err := m.PromoteGuard(context.Background(), "p1", "secrets", sensor.GuardRequestOnly, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Action.Mitigate.ActionDuration != nil {
+		t.Fatal("request-only guard must not set a persistent action")
+	}
+	for _, g := range r.ConditionGroup {
+		excluded := 0
+		for _, c := range g.Conditions {
+			if c.Type == "ip_address" && c.Neg {
+				vals := c.Value.([]string)
+				if len(vals) > 75 {
+					t.Fatalf("condition exceeds 75 values: %d", len(vals))
+				}
+				excluded += len(vals)
+			}
+		}
+		if excluded != 201 { // allowlist entry + 200 crawler ranges, none truncated
+			t.Fatalf("guard excludes %d ranges, want 201", excluded)
+		}
+	}
+	if Guards(&vercel.Config{Rules: []vercel.Rule{r}})["secrets"] != sensor.GuardRequestOnly {
+		t.Fatal("request-only guard not recognised on read-back")
+	}
+	m.SetMode("p1", model.ModeEnforce, "alice")
+	mit, _ := m.Consider(context.Background(), model.Incident{ID: "i", TenantID: "t1", ProjectID: "p1", Source: "203.0.113.5", Recommend: true, Confidence: model.ConfHigh})
+	if mit == nil || mit.Status != model.MitSuppressed {
+		t.Fatalf("verified crawler must never be mitigated: %+v", mit)
+	}
+}
+
+// On a 3-rule plan every rule slot goes to sensors and enforcement uses project IP blocks.
+func TestHobbyEnforcesWithIPBlocks(t *testing.T) {
+	ctx := context.Background()
+	custIP := vercel.IPRule{ID: "cust_ip", Hostname: "*", IP: "203.0.113.9", Notes: "customer block", Action: "deny"}
+	fw := &fakeFW{cfg: vercel.Config{Rules: []vercel.Rule{customer}, IPs: []vercel.IPRule{custIP}}}
+	m := New(audit.New(1000, nil))
+	pol := DefaultPolicy()
+	pol.RuleLimit, pol.Mode = 3, model.ModeEnforce
+	m.Register("p1", "t1", "prj_1", fw, true, pol)
+	if got, _ := m.Policy("p1"); got.IPBlocks != sensor.HobbyIPBlocks || got.MaxIPs != sensor.HobbyIPBlocks {
+		t.Fatalf("policy %+v: want IP-block enforcement with 10 entries", got)
+	}
+	res, err := m.InstallSensors(ctx, "p1", "test", nil)
+	if err != nil || len(res.Plan.Rules) != 2 || res.Plan.Reserved != 0 {
+		t.Fatalf("want 2 sensor rules and no reserved slot next to 1 customer rule, got %+v (%v)", res.Plan, err)
+	}
+	for i := range 11 { // capacity: 10 IP blocks, one held by the customer
+		if _, err := m.Consider(ctx, inc(fmt.Sprintf("8.8.4.%d", i+1))); err != nil && i < 9 {
+			t.Fatalf("mitigation %d: %v", i, err)
+		}
+	}
+	veyl := 0
+	for _, b := range fw.cfg.IPs {
+		if sensor.IsVeylIPBlock(b) {
+			veyl++
+			if b.Hostname != "*" || b.Action != "deny" {
+				t.Fatalf("bad IP block %+v", b)
+			}
+		}
+	}
+	if veyl != 9 || len(fw.cfg.IPs) != 10 {
+		t.Fatalf("want 9 Veyl blocks + 1 customer block, got %d of %d", veyl, len(fw.cfg.IPs))
+	}
+	for _, r := range fw.cfg.Rules {
+		if r.Name == sensor.EnforceName {
+			t.Fatal("veyl:enforce rule created on a 3-rule plan")
+		}
+	}
+	if err := m.KillSwitch(ctx, "p1", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if len(fw.cfg.IPs) != 1 || fw.cfg.IPs[0].ID != "cust_ip" {
+		t.Fatalf("kill switch must remove only Veyl's blocks, left %+v", fw.cfg.IPs)
 	}
 }

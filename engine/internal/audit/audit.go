@@ -22,7 +22,7 @@ type Entry struct {
 	Hash      string            `json:"hash"`
 }
 
-// Sink persists entries (e.g. Supabase). Errors are surfaced, never swallowed.
+// Sink persists entries (the store). Errors are surfaced, never swallowed.
 type Sink func(Entry) error
 
 type Log struct {
@@ -36,6 +36,14 @@ type Log struct {
 }
 
 func New(max int, sink Sink) *Log { return &Log{max: max, sink: sink, Now: time.Now} }
+
+// Resume continues an existing chain (from the store) so sequence numbers and hashes
+// stay contiguous across restarts. Call before the first Append.
+func (l *Log) Resume(seq int64, lastHash string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.seq, l.last = seq, lastHash
+}
 
 func hashOf(e Entry) string {
 	e.Hash = ""

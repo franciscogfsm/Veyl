@@ -150,7 +150,7 @@ export function SettingsScreen() {
         <Panel title="Allowlist" sub="IPs and CIDR ranges for authorized scanners, monitors and partners. Never proposed for mitigation, and excluded from guards.">
           <AllowlistEditor key={initial} initial={initial} />
         </Panel>
-        <Panel title="Emergency kill switch" sub="Disables the veyl:enforce rule and every guard in one call, and returns the project to Shadow Mode.">
+        <Panel title="Emergency kill switch" sub="Disables the veyl:enforce rule (on Hobby: removes Veyl's IP blocks) and every guard, and returns the project to Shadow Mode.">
           <div className="flex items-center justify-between gap-4">
             <p className="text-[13px] text-fg-2">{c.killed ? "Engaged. Veyl is not blocking anything." : "Not engaged."}</p>
             {c.killed ? <Button onClick={() => c.actions.release()}>Release</Button> : <ConfirmButton label="Engage kill switch" confirmLabel="Disable all Veyl blocking now" onConfirm={() => c.actions.kill()} />}
@@ -160,7 +160,7 @@ export function SettingsScreen() {
           <ul className="space-y-2 text-[12.5px] leading-relaxed text-fg-2">
             <li>Stored: provider aggregates per source (IP, rule, host, counts, window), incidents, decisions and the audit log.</li>
             <li>Never collected: request bodies, headers, cookies, credentials or URLs beyond the sensor family a request matched.</li>
-            <li>Incidents are deleted after 30 days. Source IPs in closed incidents are pseudonymized (HMAC) after 7 days. Configurable in Supabase.</li>
+            <li>Incidents are deleted after 30 days. Source IPs in closed incidents are pseudonymized (HMAC) after 7 days. Applied hourly by the engine.</li>
             <li>Provider credentials are AES-256-GCM encrypted, bound to their record, and never sent to the browser.</li>
           </ul>
         </Panel>

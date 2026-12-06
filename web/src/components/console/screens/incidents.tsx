@@ -83,6 +83,7 @@ export function Incidents() {
                     <td className="px-3 py-3 font-mono text-[12px]">
                       <Link href={`${c.base}/incidents/${i.id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>{i.source}</Link>
                       {i.campaignId && <Badge tone="outline" className="ml-2">campaign</Badge>}
+                      {i.crawler && <Badge tone="muted" className="ml-2">verified {i.crawler}</Badge>}
                     </td>
                     <td className="max-w-[360px] px-3 py-3">
                       <p className="truncate text-fg-2">{i.summary}</p>
@@ -137,7 +138,7 @@ export function Evidence({ id }: { id: string }) {
     <>
       <Link href={c.base + "/incidents"} className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-fg-3 hover:text-fg"><ArrowLeft className="size-3.5" /> Incidents</Link>
       <PageHeader
-        eyebrow={<div className="flex flex-wrap gap-2"><ConfBadge c={inc.confidence} /><DeltaBadge d={inc.delta} />{inc.campaignId && <Badge tone="outline">Campaign {inc.campaignId.slice(4, 10)}</Badge>}<Badge tone="muted">{inc.status}</Badge></div>}
+        eyebrow={<div className="flex flex-wrap gap-2"><ConfBadge c={inc.confidence} /><DeltaBadge d={inc.delta} />{inc.campaignId && <Badge tone="outline">Campaign {inc.campaignId.slice(4, 10)}</Badge>}{inc.crawler && <Badge tone="muted">Verified crawler · {inc.crawler}</Badge>}<Badge tone="muted">{inc.status}</Badge></div>}
         title={inc.source}
         description={inc.summary}
         actions={

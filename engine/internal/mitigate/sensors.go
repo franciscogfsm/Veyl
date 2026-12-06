@@ -28,7 +28,7 @@ func (m *Manager) InstallSensors(ctx context.Context, projectID, actor string, f
 		m.mu.Unlock()
 		return SensorResult{}, ErrNoWrite
 	}
-	fw, pid, tenant, limit := p.fw, p.providerID, p.tenant, p.policy.RuleLimit
+	fw, pid, tenant, limit, reserve := p.fw, p.providerID, p.tenant, p.policy.RuleLimit, p.policy.IPBlocks == 0
 	m.mu.Unlock()
 
 	cfg, err := fw.GetConfig(ctx, pid)
@@ -44,7 +44,7 @@ func (m *Manager) InstallSensors(ctx context.Context, projectID, actor string, f
 			other++
 		}
 	}
-	plan := sensor.Compile(limit, other, true, families)
+	plan := sensor.Compile(limit, other, reserve, families)
 	res := SensorResult{Plan: plan}
 	want := map[string]bool{}
 	for _, cr := range plan.Rules {
@@ -104,6 +104,14 @@ func (m *Manager) Uninstall(ctx context.Context, projectID, actor string) ([]str
 				return removed, err
 			}
 			removed = append(removed, r.Name)
+		}
+	}
+	for _, b := range cfg.IPs {
+		if sensor.IsVeylIPBlock(b) {
+			if err := fw.Patch(ctx, pid, vercel.PatchOp{Action: "ip.remove", ID: b.ID, Value: nil}); err != nil {
+				return removed, err
+			}
+			removed = append(removed, "ip:"+b.IP)
 		}
 	}
 	m.log(tenant, projectID, actor, "veyl.uninstalled", map[string]string{"removed": strings.Join(removed, ",")})

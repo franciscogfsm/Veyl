@@ -35,7 +35,7 @@ func (m *Manager) PromoteGuard(ctx context.Context, projectID, family, duration,
 		m.mu.Unlock()
 		return vercel.Rule{}, ErrKilled
 	}
-	fw, pid, tenant, limit, allow := p.fw, p.providerID, p.tenant, p.policy.RuleLimit, prefixStrings(p.policy.Allowlist)
+	fw, pid, tenant, limit, allow := p.fw, p.providerID, p.tenant, p.policy.RuleLimit, m.guardExclude(p)
 	m.mu.Unlock()
 	cfg, err := fw.GetConfig(ctx, pid)
 	if err != nil {
@@ -117,17 +117,45 @@ func (m *Manager) resyncGuardAllowlist(ctx context.Context, projectID, actor str
 		m.mu.Unlock()
 		return nil
 	}
-	allow := prefixStrings(p.policy.Allowlist)
+	allow := m.guardExclude(p)
 	m.mu.Unlock()
 	return m.forRules(ctx, projectID, actor, "guard.allowlist_synced", func(r vercel.Rule) *vercel.PatchOp {
 		fam, ok := strings.CutPrefix(r.Name, sensor.GuardPrefix)
 		f, known := sensor.Get(fam)
-		if !ok || !known || r.Action.Mitigate == nil || r.Action.Mitigate.ActionDuration == nil {
+		if !ok || !known || r.Action.Mitigate == nil {
 			return nil
 		}
-		want := sensor.GuardRule(f, *r.Action.Mitigate.ActionDuration, r.Active, allow)
+		want := sensor.GuardRule(f, guardDuration(r), r.Active, allow)
 		return &vercel.PatchOp{Action: "rules.update", ID: r.ID, Value: want}
 	})
+}
+
+func guardDuration(r vercel.Rule) string {
+	if d := r.Action.Mitigate.ActionDuration; d != nil {
+		return *d
+	}
+	return sensor.GuardRequestOnly
+}
+
+// ResyncGuards rewrites guard exclusions (after the verified-crawler ranges change).
+func (m *Manager) ResyncGuards(ctx context.Context, projectID string) error {
+	return m.resyncGuardAllowlist(ctx, projectID, "engine")
+}
+
+// guardExclude is the project allowlist plus verified crawler ranges. Caller holds m.mu.
+func (m *Manager) guardExclude(p *project) []string {
+	out := prefixStrings(p.policy.Allowlist)
+	if m.CrawlerRanges != nil {
+		out = append(out, m.CrawlerRanges()...)
+	}
+	return out
+}
+
+func (m *Manager) crawler(ip string) (string, bool) {
+	if m.IsCrawler == nil {
+		return "", false
+	}
+	return m.IsCrawler(ip)
 }
 
 func prefixStrings(ps []netip.Prefix) []string {
@@ -147,10 +175,10 @@ func Guards(cfg *vercel.Config) map[string]string {
 	out := map[string]string{}
 	for _, r := range cfg.Rules {
 		f, ok := strings.CutPrefix(r.Name, sensor.GuardPrefix)
-		if !ok || r.Action.Mitigate == nil || r.Action.Mitigate.ActionDuration == nil {
+		if !ok || r.Action.Mitigate == nil {
 			continue
 		}
-		out[f] = *r.Action.Mitigate.ActionDuration
+		out[f] = guardDuration(r)
 		if !r.Active {
 			out[f] += " (disabled)"
 		}

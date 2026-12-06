@@ -2,9 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Wordmark } from "@/components/brand/logo";
-import { GITHUB } from "@/components/landing/hero";
+import { GITHUB, OPEN_GRAPH } from "@/lib/site";
 
-export const metadata: Metadata = { title: "Documentation", description: "How Veyl works: architecture, telemetry, sensors, detection, Shadow Mode, enforcement and security." };
+export const metadata: Metadata = {
+  title: "Documentation",
+  description: "How Veyl works: architecture, Vercel Firewall telemetry, sensor rules, the detection engine, Shadow Mode, enforcement, security and self-hosting.",
+  alternates: { canonical: "/docs" },
+  openGraph: { ...OPEN_GRAPH, url: "/docs", type: "article", title: "Veyl documentation", description: "Architecture, sensors, detection, enforcement and self-hosting for the open-source Veyl engine." },
+};
 
 const TOC = [
   ["architecture", "Architecture"],
@@ -53,11 +58,12 @@ export default function Docs() {
                   │  ▲
      events (read)│  │ native rules (write, optional)
                   ▼  │
-              Veyl engine (Go) ──▶ Supabase Postgres (RLS)
+              Veyl engine (Go) ──▶ SQLite (WAL, embedded, one file)
+                  ▲   HTTPS (Caddy, automatic TLS)
                   │
-                  ▼
           Dashboard (Next.js on Vercel)`}</Code>
         <P>The engine is one Go binary with independent modules: provider client, adaptive poller, normalizer, detection, Protection Delta, mitigation manager, sensor compiler, audit log and API. It polls each project on a bounded worker pool with adaptive intervals between 30 seconds and 5 minutes, honours provider rate-limit headers, and degrades gracefully. Its work scales with the number of projects, not with their traffic.</P>
+        <P>State lives in one embedded SQLite file in WAL mode. A single writer connection commits batched transactions, and a small read-only pool serves queries through prepared statements. Migrations are versioned and run automatically at startup. The storage layer sits behind one Go interface, so a PostgreSQL backend can replace it without touching the engine or the API.</P>
 
         <H id="telemetry">What Vercel exposes, and what it doesn&apos;t</H>
         <P><C>GET /v1/security/firewall/events</C> returns policy-level aggregates. Each row covers one rule, one source IP, one host and one action, with a count and a start and end time. It is available on all plans without Observability Plus. It has <b>no paths, user agents, JA4 or per-request timestamps</b>, and allowed traffic appears only if some rule matched it. <C>/v2/observability/query</C> needs Observability Plus, so Veyl does not use it.</P>
@@ -65,7 +71,7 @@ export default function Docs() {
 
         <H id="sensors">Sensor rules</H>
         <P>A sensor is a custom rule with the <C>log</C> action. Log rules never change request handling, because rule execution continues after them, and they are free on every plan. Their matches appear in the events API per source, which turns a narrow slice of allowed traffic into telemetry without a proxy.</P>
-        <P>Veyl compiles seven families, ordered from generic to specific because Vercel reports only the last log rule a request matched: <C>not_found</C>, <C>auth_failure</C>, <C>scanner_tooling</C>, <C>admin_probe</C>, <C>source_disclosure</C>, <C>traversal_injection</C> and <C>secrets</C>. When capacity is short (Hobby has 3 custom rules, Pro 40), low-value families are merged into one <C>veyl:sensor:misc</C> rule, and the plan says which families lost attribution. The response-code and raw-path families are marked experimental: their condition semantics are validated against the API schema only.</P>
+        <P>Veyl compiles seven families, ordered from generic to specific because Vercel reports only the last log rule a request matched: <C>not_found</C>, <C>auth_failure</C>, <C>scanner_tooling</C>, <C>admin_probe</C>, <C>recon_artifacts</C>, <C>source_disclosure</C>, <C>traversal_injection</C>, <C>exploit_payload</C>, <C>framework_probe</C> and <C>secrets</C>. <C>recon_artifacts</C> covers API specs, GraphQL introspection and source maps and is context only, like <C>/admin</C>. <C>framework_probe</C> matches the internal Next.js <C>x-middleware-subrequest</C> header arriving from outside. <C>exploit_payload</C> runs one PCRE per common query parameter (SQL injection, XSS, template injection, SSRF, file wrappers) plus a check for unsigned <C>alg: none</C> JWTs in the Authorization header; matching happens at the edge and Veyl only receives counts. Because people sometimes search for payload strings, that family is a lookalike: it is never merged, never links sources on its own, and is not guarded by default. When capacity is short (Hobby has 3 custom rules, Pro 40), only high-precision families are kept, merged into one <C>veyl:sensor:misc</C> rule if needed, and the plan says what was left out. On Hobby, enforcement moves to IP blocks so all three rules are sensors. The response-code and raw-path families are marked experimental: their condition semantics are validated against the API schema only.</P>
 
         <H id="detection">Detection engine</H>
         <P>The engine is deterministic and does no LLM inference. For each source it keeps a bounded sliding window of observations and emits explainable signals in independence classes:</P>
@@ -77,7 +83,9 @@ export default function Docs() {
           <li><b>correlation</b>: identical family sets across rotating IPs, and probing of other Veyl-protected projects (shared as a count only).</li>
           <li><b>tooling</b>: self-identified scanner user agents. Weak by design.</li>
         </ul>
-        <P>Score is capped at 100. <b>High</b> confidence requires a score of 60 or more, three or more classes, and content or behaviour evidence. Mitigation is recommended only at high confidence and only when the provider did not already mitigate everything. Every signal carries <i>observed</i>, <i>why</i> and <i>uncertainty</i>.</P>
+        <P>Score is capped at 100. <b>High</b> confidence requires a score of 60 or more with three or more classes and content or behaviour evidence, or repeated high-precision probing (secrets, backups or traversal requested again and again). 404s, 401s and <C>/admin</C> hits never reach high on volume alone. Mitigation is recommended only at high confidence and only when the provider did not already mitigate everything. Every signal carries <i>observed</i>, <i>why</i> and <i>uncertainty</i>.</P>
+        <P><b>AI agents and swarms.</b> Campaigns are linked by overlapping family sets; swarms by sources that start dense high-precision probing within 10 minutes of each other, even with disjoint families. <C>auth_bypass</C> fires when payloads keep provoking 401/403 and payloads outnumber ordinary 404s. On plans with a 404 sensor, <C>accomplice</C> raises a small source that only probes, with no 404s, in step with two or more sources already at high confidence. <C>api_enumeration</C> fires when a source read the API map and then hit 15+ refusals and 10+ misses. The scenario suite models ARTEX, ARTEMIS-style swarms, proxy rotation, LLM web hackers and API recon agents from published measurements and papers.</P>
+        <P><b>Good bots are never blocked.</b> Search and AI crawlers are verified against the IP ranges their operators publish: Google, Bing, Apple, DuckDuckGo, OpenAI (GPTBot, OAI-SearchBot, ChatGPT-User), Perplexity and Common Crawl, refreshed daily. User agents are not used, because they can be spoofed. Verified crawlers are capped at low confidence, never recommended, refused by the mitigation manager and excluded from guards. Crawlers without published ranges are protected by behaviour: a few unrepeated probe hits, or probes buried among ordinary 404s, match the pattern of following spam links and cap confidence at medium. The randomized scenario suite in <C>docs/benchmarks/SCENARIOS.md</C> measures both.</P>
 
         <H id="delta">Protection Delta</H>
         <P>Each incident is classified from observed provider outcomes only: mitigated by provider, partially mitigated (allowed activity after the first mitigation), additional (allowed and flagged), Veyl enforced, or unattributed. Requests Vercel mitigated are never counted as Veyl&apos;s. A deny at time T does not imply that later requests were blocked. Precision is shown only after 20 reviewed decisions. Recall is never shown for production.</P>
@@ -86,26 +94,27 @@ export default function Docs() {
         <P>Shadow Mode is the default. Detection runs fully, and hypothetical decisions are recorded with the decision time, scope, TTL, whether the action would have been additional, and a lower bound of sensor-matched requests allowed afterwards. The mitigation manager never calls a write endpoint in Shadow Mode, and a test asserts this.</P>
 
         <H id="enforcement">Enforcement</H>
-        <P><b>Guards</b> are preferred. A promotable sensor family is copied into a native <C>deny</C> rule with a persistent action (<C>actionDuration</C>). Vercel blocks the triggering IP for the duration and expires the block itself, so a Veyl outage cannot leave stale blocks. Allowlisted ranges are compiled into each guard as a negated <C>ip_address</C> condition.</P>
-        <P><b>IP mitigations</b> (Approval or Enforce mode) compile into a single <C>veyl:enforce</C> rule. That rule holds OR-groups of <C>ip_address inc</C> lists, up to 25 × 75 addresses, and never uses one rule per IP. Guards: single public IPs only, allowlist first, a 20-per-hour circuit breaker, a 1-hour TTL, idempotent sync, and drift checks every 10 minutes. The kill switch disables every Veyl rule in one call each. If Veyl is offline, IP entries persist until it reconciles. The benchmark measures this.</P>
+        <P><b>Guards</b> are preferred. A promotable sensor family is copied into a native <C>deny</C> rule. The default action denies the probe request only, so a crawler that follows one spam link is never banned. Optionally a persistent action (<C>actionDuration</C>) also blocks the triggering IP for a fixed period, which Vercel expires itself. Allowlisted ranges and verified crawler ranges are compiled into each guard as negated <C>ip_address</C> conditions of up to 75 values each.</P>
+        <P><b>IP mitigations</b> (Approval or Enforce mode) compile into a single <C>veyl:enforce</C> rule. That rule holds OR-groups of <C>ip_address inc</C> lists, up to 25 × 75 addresses, and never uses one rule per IP. Guards: single public IPs only, allowlist first, a 20-per-hour circuit breaker, a 1-hour TTL, idempotent sync, and drift checks every 10 minutes. The kill switch disables every Veyl rule in one call each. If Veyl is offline, IP entries persist until it reconciles. The benchmark measures this. On 3-rule plans (Hobby) the same IPs become project IP blocks for every domain (<C>hostname: *</C>, notes <C>veyl:enforce</C>, at most 10), so all three custom rules stay sensors; the kill switch removes Veyl&apos;s blocks and never touches yours.</P>
 
         <H id="permissions">Permissions & onboarding</H>
-        <P>Sign in with Vercel (OAuth 2.0 + PKCE). Vercel grants permissions per app, so Veyl uses two apps: <b>Firewall: Read Only</b> for monitoring, and a separately authorized <b>Firewall: Read and Write</b> for sensors and mitigation. Access tokens last one hour and refresh tokens rotate. Veyl re-seals the rotated token before using it. The documented fallback is a team-scoped access token. Disconnecting removes Veyl rules and revokes the grant.</P>
+        <P>Dashboard accounts use email and password. Passwords are hashed with argon2id. Sessions are opaque random tokens that expire after 7 days, and only their SHA-256 is stored, so signing out revokes a session immediately. Login attempts are rate-limited per IP and per account. To connect a provider, use Sign in with Vercel (OAuth 2.0 + PKCE). Vercel grants permissions per app, so Veyl uses two apps: <b>Firewall: Read Only</b> for monitoring, and a separately authorized <b>Firewall: Read and Write</b> for sensors and mitigation. Access tokens last one hour and refresh tokens rotate. Veyl re-seals the rotated token before using it. The documented fallback is a team-scoped access token. Disconnecting removes Veyl rules and revokes the grant.</P>
 
         <H id="privacy">Security & privacy</H>
-        <P>Veyl never collects request bodies, headers, cookies or credentials. Provider credentials are AES-256-GCM encrypted with a rotatable keyring and bound to their record ID. Every API route is tenant-scoped on the server, and Supabase row-level security isolates tenants for any direct reads. The audit log is hash-chained. Retention: incidents are deleted after 30 days, and source IPs in closed incidents are pseudonymized after 7 days. Tenant data can be erased with one API call.</P>
+        <P>Veyl never collects request bodies, headers, cookies or credentials. Provider credentials are AES-256-GCM encrypted with a rotatable keyring and bound to their record ID. Every API route and every storage query is tenant-scoped on the server. The database is never exposed: only the engine can open it. The audit log is hash-chained and append-only (enforced by a trigger). Retention runs hourly: incidents are deleted after 30 days, source IPs in closed incidents are pseudonymized (HMAC) after 7 days, and audit entries are kept for 365 days. Consistent backups are written daily. Tenant data can be erased with one API call.</P>
 
         <H id="selfhost">Self-hosting</H>
         <Code>{`git clone ${GITHUB} && cd Veyl
-cp .env.example .env          # set VEYL_MASTER_KEYS, VEYL_ADMIN_TOKEN
-docker compose up -d          # engine on :8080, dashboard on :3000
+cp .env.example .env          # VEYL_API_DOMAIN, VEYL_MASTER_KEYS, VEYL_APP_ORIGIN
+docker compose up -d          # engine + Caddy (HTTPS); data in the veyl_data volume
 
 # Try it with no Vercel account: real engine + simulated provider
 docker compose run --rm -p 8080:8080 engine serve --sim`}</Code>
-        <P>See <C>deploy/oracle-cloud.md</C> for the Oracle Cloud Always Free ARM guide, and <C>deploy/</C> for a generic VPS setup.</P>
+        <P>The dashboard deploys to Vercel. The engine runs on any small Linux VM; 2 vCPU and 1 GB RAM is enough. See <C>deploy/vps.md</C> for setup, backups and restore.</P>
 
         <H id="api">Engine API</H>
-        <Code>{`GET    /api/v1/projects                    list projects + health
+        <Code>{`POST   /api/v1/auth/signup | login | logout email + password sessions
+GET    /api/v1/projects                    list projects + health
 POST   /api/v1/projects                    connect (starts in Shadow Mode)
 PUT    /api/v1/projects/{id}/mode          shadow | approval | enforce
 POST   /api/v1/projects/{id}/sensors       install log-only sensors (confirm: true)

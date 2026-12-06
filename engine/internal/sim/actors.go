@@ -14,6 +14,7 @@ type Emit struct {
 	N       int
 	Tooling bool // carries an offensive-scanner user agent
 	WP      bool // WordPress path (matched by the modeled customer rule)
+	AIBot   bool // AI crawler user agent (matched by the optional customer challenge rule)
 }
 
 // Actor is one synthetic client with ground truth.

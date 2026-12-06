@@ -4,6 +4,7 @@
 //	veyl serve          production (env-configured)
 //	veyl serve --sim    real engine + API against the in-process simulated provider
 //	veyl keygen         print a new credential-encryption key
+//	veyl backup [dir]   write a consistent database snapshot now
 package main
 
 import (
@@ -16,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -39,7 +41,7 @@ func env(k, def string) string {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: veyl serve [--sim] | veyl keygen | veyl healthcheck")
+		fmt.Fprintln(os.Stderr, "usage: veyl serve [--sim] | veyl keygen | veyl backup [dir] | veyl healthcheck")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -55,6 +57,23 @@ func main() {
 		}
 	case "keygen":
 		fmt.Printf("VEYL_MASTER_KEYS=k%s:%s\n", time.Now().UTC().Format("20060102"), crypto.NewKey())
+	case "backup": // safe while the server runs (WAL + VACUUM INTO)
+		dir := env("VEYL_BACKUP_DIR", "/data/backups")
+		if len(os.Args) > 2 {
+			dir = os.Args[2]
+		}
+		db, err := store.OpenSQLite(env("VEYL_DB_PATH", "/data/veyl.db"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		p, err := db.Backup(dir, 0, time.Now())
+		db.Close()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println(p)
 	case "serve":
 		fs := flag.NewFlagSet("serve", flag.ExitOnError)
 		simMode := fs.Bool("sim", false, "use the simulated provider (synthetic data, accelerated time)")
@@ -71,6 +90,7 @@ func main() {
 
 func serve(simMode bool) error {
 	lg := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(lg)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -86,13 +106,17 @@ func serve(simMode bool) error {
 		return fmt.Errorf("VEYL_MASTER_KEYS: %w", err)
 	}
 
+	// The simulator defaults to memory so synthetic data never lands in a real database.
 	var st store.Store = store.NewMemory()
-	if env("VEYL_STORE", "memory") == "supabase" {
-		u, k := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_ROLE_KEY")
-		if u == "" || k == "" {
-			return errors.New("VEYL_STORE=supabase requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY")
+	var db *store.SQLite
+	if kind := env("VEYL_STORE", map[bool]string{true: "memory", false: "sqlite"}[simMode]); kind == "sqlite" {
+		if db, err = store.OpenSQLite(env("VEYL_DB_PATH", "/data/veyl.db")); err != nil {
+			return err
 		}
-		st = store.NewSupabase(u, k)
+		defer db.Close() // runs after the HTTP server stops: queued writes are drained
+		st = db
+	} else if kind != "memory" {
+		return fmt.Errorf("VEYL_STORE must be sqlite or memory, got %q", kind)
 	}
 
 	opt := engine.DefaultOptions()
@@ -100,6 +124,11 @@ func serve(simMode bool) error {
 		opt.Workers = n
 	}
 	eng := engine.New(opt, st, lg)
+	seq, last, err := st.LastAudit()
+	if err != nil {
+		return fmt.Errorf("load audit chain: %w", err)
+	}
+	eng.Audit.Resume(seq, last)
 
 	redirect := env("VEYL_OAUTH_REDIRECT_URL", "")
 	flow := oauth.NewFlow(
@@ -108,14 +137,8 @@ func serve(simMode bool) error {
 	)
 	srv := &api.Server{Eng: eng, Store: st, Keys: keys, OAuth: flow, Log: lg,
 		AdminToken: os.Getenv("VEYL_ADMIN_TOKEN"), AdminTenant: env("VEYL_ADMIN_TENANT", "self"),
-		AppOrigin: env("VEYL_APP_ORIGIN", "http://localhost:3000")}
-	if sec := os.Getenv("VEYL_SUPABASE_JWT_SECRET"); sec != "" || os.Getenv("SUPABASE_URL") != "" {
-		jwks := env("VEYL_SUPABASE_JWKS_URL", "")
-		if jwks == "" && os.Getenv("SUPABASE_URL") != "" {
-			jwks = os.Getenv("SUPABASE_URL") + "/auth/v1/.well-known/jwks.json"
-		}
-		srv.JWT = &api.Verifier{HSSecret: []byte(sec), JWKSURL: jwks}
-	}
+		AppOrigin: env("VEYL_APP_ORIGIN", "http://localhost:3000"), AllowSignup: os.Getenv("VEYL_ALLOW_SIGNUP") == "true",
+		TrustProxy: os.Getenv("VEYL_TRUST_PROXY") == "true"}
 
 	if simMode {
 		stopSim, err := startSim(ctx, eng, srv, st, keys)
@@ -126,8 +149,8 @@ func serve(simMode bool) error {
 	} else if err := restore(ctx, eng, srv, st, keys, lg); err != nil {
 		return err
 	}
-	if srv.AdminToken == "" && srv.JWT == nil {
-		return errors.New("no authentication configured: set VEYL_ADMIN_TOKEN (self-host) or Supabase JWT settings")
+	if len(srv.AdminToken) > 0 && len(srv.AdminToken) < 24 && !simMode {
+		return errors.New("VEYL_ADMIN_TOKEN must be at least 24 characters (or empty to use accounts only)")
 	}
 
 	mux := http.NewServeMux()
@@ -139,18 +162,24 @@ func serve(simMode bool) error {
 	hs := &http.Server{Addr: env("VEYL_ADDR", ":8080"), Handler: mux, ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second}
 	go eng.Run(ctx)
-	if sb, ok := st.(*store.Supabase); ok {
-		go func() { // data retention: delete and pseudonymize on schedule (see supabase/migrations)
-			t := time.NewTicker(time.Hour)
-			defer t.Stop()
+	if db != nil {
+		go housekeeping(ctx, db, lg)
+	}
+	if !simMode && os.Getenv("VEYL_VERIFY_CRAWLERS") != "false" {
+		go func() { // published crawler ranges: at start, then daily (retry hourly on failure)
 			for {
-				if err := sb.Retention(); err != nil {
-					lg.Error("retention", "err", err)
+				wait := 24 * time.Hour
+				if err := eng.RefreshCrawlers(ctx, nil); err != nil {
+					lg.Warn("crawler ranges", "err", err)
+					if eng.Crawlers.Len() == 0 {
+						wait = time.Hour
+					}
 				}
+				lg.Info("verified crawler ranges loaded", "prefixes", eng.Crawlers.Len())
 				select {
 				case <-ctx.Done():
 					return
-				case <-t.C:
+				case <-time.After(wait):
 				}
 			}
 		}()
@@ -161,11 +190,50 @@ func serve(simMode bool) error {
 		defer cancel()
 		_ = hs.Shutdown(sctx)
 	}()
-	lg.Info("veyl engine listening", "addr", hs.Addr, "sim", simMode)
+	lg.Info("veyl engine listening", "addr", hs.Addr, "sim", simMode, "store", fmt.Sprintf("%T", st))
 	if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
+}
+
+// housekeeping applies retention hourly and writes a consistent backup on a schedule.
+func housekeeping(ctx context.Context, db *store.SQLite, lg *slog.Logger) {
+	every, err := time.ParseDuration(env("VEYL_BACKUP_EVERY", "24h"))
+	if err != nil || every < time.Hour {
+		every = 24 * time.Hour
+	}
+	keep, err := strconv.Atoi(env("VEYL_BACKUP_KEEP", "7"))
+	if err != nil || keep < 1 {
+		keep = 7
+	}
+	dir := env("VEYL_BACKUP_DIR", "/data/backups")
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	var lastBackup time.Time // resume the schedule from the newest snapshot, so restarts don't churn backups
+	if old, _ := filepath.Glob(filepath.Join(dir, "veyl-*.db")); len(old) > 0 {
+		if fi, err := os.Stat(old[len(old)-1]); err == nil {
+			lastBackup = fi.ModTime()
+		}
+	}
+	for {
+		if err := db.Maintain(time.Now()); err != nil {
+			lg.Error("database maintenance", "err", err)
+		}
+		if time.Since(lastBackup) >= every {
+			if p, err := db.Backup(dir, keep, time.Now()); err != nil {
+				lg.Error("database backup", "err", err)
+			} else {
+				lastBackup = time.Now()
+				lg.Info("database backup written", "path", p)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // restore reconnects persisted projects. A project whose credentials fail is skipped,

@@ -1,7 +1,7 @@
 {
   "environment": {
     "cpus": "20",
-    "date": "2026-12-06T17:29:49Z",
+    "date": "2026-12-06T21:41:39Z",
     "go": "go1.27.4",
     "os": "windows/amd64",
     "simulatedProviderDefaults": "{TelemetryDelay:1m0s Bucket:5m0s FailRate:0 RateLimit:0 DDoSPerMinute:600}"
@@ -11,10 +11,10 @@
       "projects": 100,
       "minutes": 30,
       "observations": 12941,
-      "processTimeNs": 23697200,
-      "perProjectPollNs": 7899,
-      "observationsPerSecond": 546098.273213713,
-      "heapMB": 3.0444183349609375,
+      "processTimeNs": 31155200,
+      "perProjectPollNs": 10385,
+      "observationsPerSecond": 415372.0727198028,
+      "heapMB": 3.3393096923828125,
       "trackedSources": 1199,
       "incidents": 200,
       "apiCallsPerProjectHour": 66
@@ -23,10 +23,10 @@
       "projects": 1000,
       "minutes": 30,
       "observations": 129301,
-      "processTimeNs": 199435100,
-      "perProjectPollNs": 6647,
-      "observationsPerSecond": 648336.2256694032,
-      "heapMB": 33.266334533691406,
+      "processTimeNs": 346995000,
+      "perProjectPollNs": 11566,
+      "observationsPerSecond": 372630.72954941716,
+      "heapMB": 33.48493957519531,
       "trackedSources": 12186,
       "incidents": 2000,
       "apiCallsPerProjectHour": 66
@@ -35,10 +35,10 @@
       "projects": 10000,
       "minutes": 30,
       "observations": 1292405,
-      "processTimeNs": 2316337100,
-      "perProjectPollNs": 7721,
-      "observationsPerSecond": 557952.035565117,
-      "heapMB": 332.219970703125,
+      "processTimeNs": 3154190500,
+      "perProjectPollNs": 10513,
+      "observationsPerSecond": 409742.2143653023,
+      "heapMB": 334.3369903564453,
       "trackedSources": 121550,
       "incidents": 20000,
       "apiCallsPerProjectHour": 66
@@ -104,7 +104,7 @@
         360
       ],
       "apiCallsPerProjectHour": 72.46153846153847,
-      "rulesUsed": 9,
+      "rulesUsed": 12,
       "ruleLimit": 40,
       "staleIpMinutes": 0,
       "benignRequestsBlockedByVeyl": 0
@@ -143,8 +143,8 @@
         114,
         106
       ],
-      "apiCallsPerProjectHour": 76.52307692307693,
-      "rulesUsed": 10,
+      "apiCallsPerProjectHour": 76.8923076923077,
+      "rulesUsed": 13,
       "ruleLimit": 40,
       "staleIpMinutes": 0,
       "benignRequestsBlockedByVeyl": 0
@@ -176,7 +176,7 @@
         90
       ],
       "apiCallsPerProjectHour": 73.84615384615385,
-      "rulesUsed": 12,
+      "rulesUsed": 15,
       "ruleLimit": 40,
       "staleIpMinutes": 0,
       "benignRequestsBlockedByVeyl": 0
@@ -210,7 +210,7 @@
         360
       ],
       "apiCallsPerProjectHour": 72.46153846153847,
-      "rulesUsed": 9,
+      "rulesUsed": 12,
       "ruleLimit": 40,
       "staleIpMinutes": 0,
       "benignRequestsBlockedByVeyl": 0
@@ -232,19 +232,19 @@
         13.583333333333334,
         13.633333333333333,
         13.133333333333333,
-        13.45,
+        13.816666666666666,
         13.216666666666667
       ],
       "agentTimeToMitigateMin": null,
       "agentAllowedRequests": [
-        356,
+        365,
         355,
         357,
-        352,
+        357,
         356
       ],
-      "apiCallsPerProjectHour": 91.84615384615385,
-      "rulesUsed": 9,
+      "apiCallsPerProjectHour": 90.64615384615385,
+      "rulesUsed": 12,
       "ruleLimit": 40,
       "staleIpMinutes": 0,
       "benignRequestsBlockedByVeyl": 0
@@ -283,10 +283,10 @@
         114,
         106
       ],
-      "apiCallsPerProjectHour": 46.75,
-      "rulesUsed": 9,
+      "apiCallsPerProjectHour": 46.5,
+      "rulesUsed": 12,
       "ruleLimit": 40,
-      "staleIpMinutes": 2240,
+      "staleIpMinutes": 2358,
       "benignRequestsBlockedByVeyl": 0
     },
     {
@@ -316,7 +316,7 @@
         90
       ],
       "apiCallsPerProjectHour": 46,
-      "rulesUsed": 12,
+      "rulesUsed": 15,
       "ruleLimit": 40,
       "staleIpMinutes": 0,
       "benignRequestsBlockedByVeyl": 0

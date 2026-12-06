@@ -22,6 +22,11 @@ func IndexConfig(cfg *vercel.Config) RuleIndex {
 	for _, r := range cfg.Rules {
 		idx[r.ID] = r.Name
 	}
+	for _, b := range cfg.IPs { // Hobby enforcement: Veyl's project IP blocks count as Veyl actions
+		if sensor.IsVeylIPBlock(b) {
+			idx[b.ID] = sensor.EnforceName
+		}
+	}
 	return idx
 }
 
