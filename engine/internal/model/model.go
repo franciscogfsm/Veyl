@@ -1,0 +1,210 @@
+// Package model holds the normalized types shared by every Veyl module.
+package model
+
+import "time"
+
+// Outcome is the normalized result the provider firewall applied to matched traffic.
+type Outcome string
+
+const (
+	OutcomeAllowed     Outcome = "allowed"
+	OutcomeDenied      Outcome = "denied"
+	OutcomeChallenged  Outcome = "challenged"
+	OutcomeLogged      Outcome = "logged" // matched a log rule; traffic was NOT stopped
+	OutcomeRateLimited Outcome = "rate_limited"
+	OutcomeBypassed    Outcome = "bypassed"
+	OutcomeUnknown     Outcome = "unknown"
+)
+
+// Mitigating reports whether the outcome stopped (or gated) the request at the edge.
+func (o Outcome) Mitigating() bool {
+	return o == OutcomeDenied || o == OutcomeChallenged || o == OutcomeRateLimited
+}
+
+// RuleKind attributes an observation to whoever owns the rule that produced it.
+type RuleKind string
+
+const (
+	KindSystem   RuleKind = "system"   // Vercel-managed (DDoS, ip_blocking, managed rulesets)
+	KindCustomer RuleKind = "customer" // customer-authored custom rule
+	KindSensor   RuleKind = "sensor"   // Veyl log-only telemetry rule
+	KindVeyl     RuleKind = "veyl"     // Veyl enforcement rule
+	KindUnknown  RuleKind = "unknown"
+)
+
+// Observation is one normalized provider firewall aggregate: N requests from one
+// source matched one policy on one host between Start and End.
+// It is NOT an individual request; Vercel's events API does not expose those.
+type Observation struct {
+	ProjectID string    `json:"projectId"`
+	Source    string    `json:"source"` // client public IP as reported by the provider
+	Host      string    `json:"host"`
+	RuleID    string    `json:"ruleId,omitempty"`
+	RuleName  string    `json:"ruleName,omitempty"`
+	Kind      RuleKind  `json:"kind"`
+	Family    string    `json:"family,omitempty"` // sensor family when Kind == sensor
+	Outcome   Outcome   `json:"outcome"`
+	Count     int64     `json:"count"` // incremental count since last poll (deduplicated)
+	Start     time.Time `json:"start"`
+	End       time.Time `json:"end"`
+	Active    bool      `json:"active"`
+}
+
+// Confidence is a coarse, conservative classification of a detection.
+type Confidence string
+
+const (
+	ConfNone   Confidence = "none"
+	ConfLow    Confidence = "low"
+	ConfMedium Confidence = "medium"
+	ConfHigh   Confidence = "high"
+)
+
+func (c Confidence) Rank() int {
+	switch c {
+	case ConfLow:
+		return 1
+	case ConfMedium:
+		return 2
+	case ConfHigh:
+		return 3
+	}
+	return 0
+}
+
+// Signal is one independent, explainable piece of evidence.
+type Signal struct {
+	ID          string  `json:"id"`
+	Class       string  `json:"class"` // independence class: two signals of one class count once for confidence
+	Weight      float64 `json:"weight"`
+	Observed    string  `json:"observed"`
+	Why         string  `json:"why"`
+	Uncertainty string  `json:"uncertainty"`
+}
+
+// Coverage records what telemetry the detection could and could not see.
+type Coverage struct {
+	SensorsInstalled bool     `json:"sensorsInstalled"`
+	Families         []string `json:"families"`
+	Missing          []string `json:"missing"`
+	Note             string   `json:"note"`
+}
+
+// DeltaClass answers "did Veyl add anything beyond the native firewall?" for one incident.
+type DeltaClass string
+
+const (
+	DeltaMitigatedByProvider DeltaClass = "mitigated_by_provider" // Vercel already stopped all observed activity
+	DeltaPartial             DeltaClass = "partially_mitigated"   // Vercel stopped some, allowed some
+	DeltaAdditional          DeltaClass = "additional"            // Vercel allowed it; Veyl flagged it
+	DeltaVeylEnforced        DeltaClass = "veyl_enforced"         // a Veyl-owned rule produced mitigations
+	DeltaUnattributed        DeltaClass = "unattributed"          // not enough attribution to say
+)
+
+// TimelineKind distinguishes how much we actually know about a timeline entry.
+type TimelineKind string
+
+const (
+	TLAggregated TimelineKind = "aggregated" // provider aggregate over [Start, End]; no per-request timing
+	TLInferred   TimelineKind = "inferred"   // relationship derived by Veyl (e.g. adaptation after block)
+	TLShadow     TimelineKind = "shadow"     // hypothetical decision; nothing was enforced
+	TLEnforced   TimelineKind = "enforced"   // a confirmed change applied to the provider firewall
+	TLScore      TimelineKind = "score"      // risk score changed
+)
+
+type TimelineEntry struct {
+	Kind     TimelineKind `json:"kind"`
+	At       time.Time    `json:"at"`              // when Veyl learned it (or window end for aggregates)
+	Start    *time.Time   `json:"start,omitempty"` // aggregate window start, if any
+	End      *time.Time   `json:"end,omitempty"`
+	Family   string       `json:"family,omitempty"`
+	Outcome  Outcome      `json:"outcome,omitempty"`
+	RuleKind RuleKind     `json:"ruleKind,omitempty"`
+	Count    int64        `json:"count,omitempty"`
+	Score    float64      `json:"score,omitempty"`
+	Note     string       `json:"note"`
+}
+
+type Label string
+
+const (
+	LabelNone       Label = ""
+	LabelMalicious  Label = "malicious"
+	LabelLegitimate Label = "legitimate"
+	LabelUncertain  Label = "uncertain"
+)
+
+// Incident is a correlated, deduplicated detection for one source on one project.
+type Incident struct {
+	ID          string          `json:"id"`
+	TenantID    string          `json:"tenantId"`
+	ProjectID   string          `json:"projectId"`
+	Source      string          `json:"source"`
+	CampaignID  string          `json:"campaignId,omitempty"`
+	FirstSeen   time.Time       `json:"firstSeen"`
+	LastSeen    time.Time       `json:"lastSeen"`
+	Score       float64         `json:"score"`
+	Confidence  Confidence      `json:"confidence"`
+	Signals     []Signal        `json:"signals"`
+	Families    map[string]int64 `json:"families"`
+	Outcomes    map[Outcome]int64 `json:"outcomes"`
+	Delta       DeltaClass      `json:"delta"`
+	Summary     string          `json:"summary"`
+	Recommend   bool            `json:"recommendMitigation"`
+	RecommendWhy string         `json:"recommendWhy"`
+	Uncertainty []string        `json:"uncertainty"`
+	Coverage    Coverage        `json:"coverage"`
+	Timeline    []TimelineEntry `json:"timeline"`
+	Label       Label           `json:"label,omitempty"`
+	Shadow      *ShadowDecision `json:"shadow,omitempty"`
+	Status      string          `json:"status"` // open | closed
+}
+
+// ShadowDecision is what Veyl would have done. Nothing in it was enforced.
+type ShadowDecision struct {
+	DecidedAt      time.Time `json:"decidedAt"`
+	Action         string    `json:"action"` // deny | challenge | none
+	Scope          string    `json:"scope"`  // e.g. "single IP, project-scoped"
+	TTL            string    `json:"ttl"`
+	Reason         string    `json:"reason"`
+	// Sensor-matched requests the provider allowed AFTER DecidedAt. A lower bound on
+	// what a block would have stopped: unmatched requests are invisible to Veyl.
+	AllowedAfter   int64     `json:"allowedAfter"`
+	Additional     bool      `json:"additional"` // false when the provider was already mitigating
+}
+
+type Mode string
+
+const (
+	ModeShadow   Mode = "shadow"
+	ModeApproval Mode = "approval"
+	ModeEnforce  Mode = "enforce"
+)
+
+type MitigationStatus string
+
+const (
+	MitProposed   MitigationStatus = "proposed"
+	MitApproved   MitigationStatus = "approved"
+	MitApplied    MitigationStatus = "applied"
+	MitExpired    MitigationStatus = "expired"
+	MitRolledBack MitigationStatus = "rolled_back"
+	MitRejected   MitigationStatus = "rejected"
+	MitSuppressed MitigationStatus = "suppressed" // blocked by a safety guard
+)
+
+type Mitigation struct {
+	ID         string           `json:"id"`
+	TenantID   string           `json:"tenantId"`
+	ProjectID  string           `json:"projectId"`
+	IncidentID string           `json:"incidentId"`
+	Source     string           `json:"source"`
+	Action     string           `json:"action"` // deny | challenge
+	Mechanism  string           `json:"mechanism"` // ip_list_rule | persistent_action
+	Status     MitigationStatus `json:"status"`
+	Reason     string           `json:"reason"`
+	CreatedAt  time.Time        `json:"createdAt"`
+	AppliedAt  *time.Time       `json:"appliedAt,omitempty"`
+	ExpiresAt  time.Time        `json:"expiresAt"`
+	Actor      string           `json:"actor"`
+}

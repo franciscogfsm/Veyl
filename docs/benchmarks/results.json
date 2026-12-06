@@ -1,0 +1,329 @@
+{
+  "environment": {
+    "cpus": "20",
+    "date": "2026-12-06T16:53:49Z",
+    "go": "go1.27.4",
+    "os": "windows/amd64",
+    "simulatedProviderDefaults": "{TelemetryDelay:1m0s Bucket:5m0s FailRate:0 RateLimit:0 DDoSPerMinute:600}"
+  },
+  "scale": [
+    {
+      "projects": 100,
+      "minutes": 30,
+      "observations": 12941,
+      "processTimeNs": 25009700,
+      "perProjectPollNs": 8336,
+      "observationsPerSecond": 517439.233577372,
+      "heapMB": 3.318145751953125,
+      "trackedSources": 1199,
+      "incidents": 200,
+      "apiCallsPerProjectHour": 66
+    },
+    {
+      "projects": 1000,
+      "minutes": 30,
+      "observations": 129301,
+      "processTimeNs": 378481600,
+      "perProjectPollNs": 12616,
+      "observationsPerSecond": 341630.87452600076,
+      "heapMB": 33.26624298095703,
+      "trackedSources": 12186,
+      "incidents": 2000,
+      "apiCallsPerProjectHour": 66
+    },
+    {
+      "projects": 10000,
+      "minutes": 30,
+      "observations": 1292405,
+      "processTimeNs": 4403760100,
+      "perProjectPollNs": 14679,
+      "observationsPerSecond": 293477.61246122373,
+      "heapMB": 332.21107482910156,
+      "trackedSources": 121550,
+      "incidents": 20000,
+      "apiCallsPerProjectHour": 66
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "shadow / read-only (no sensors)",
+      "seeds": 5,
+      "positives": 50,
+      "vercelAloneFullyStopped": 10,
+      "vercelPlusVeyl": 10,
+      "additionalByVeyl": 0,
+      "precision": 0,
+      "recall": 0,
+      "falsePositiveKinds": null,
+      "missedKinds": [
+        "autonomous_agent",
+        "distributed_campaign",
+        "low_and_slow"
+      ],
+      "agentTimeToDetectMin": null,
+      "agentTimeToMitigateMin": null,
+      "agentAllowedRequests": [
+        361,
+        356,
+        359,
+        368,
+        360
+      ],
+      "apiCallsPerProjectHour": 72.00000000000001,
+      "rulesUsed": 2,
+      "ruleLimit": 40,
+      "staleIpMinutes": 0,
+      "benignRequestsBlockedByVeyl": 0
+    },
+    {
+      "name": "shadow / sensors",
+      "seeds": 5,
+      "positives": 50,
+      "vercelAloneFullyStopped": 10,
+      "vercelPlusVeyl": 45,
+      "additionalByVeyl": 35,
+      "precision": 1,
+      "recall": 0.875,
+      "falsePositiveKinds": null,
+      "missedKinds": [
+        "low_and_slow"
+      ],
+      "agentTimeToDetectMin": [
+        13.283333333333333,
+        13.033333333333333,
+        13.233333333333333,
+        13.166666666666666,
+        13.2
+      ],
+      "agentTimeToMitigateMin": null,
+      "agentAllowedRequests": [
+        361,
+        356,
+        359,
+        368,
+        360
+      ],
+      "apiCallsPerProjectHour": 72.46153846153847,
+      "rulesUsed": 9,
+      "ruleLimit": 40,
+      "staleIpMinutes": 0,
+      "benignRequestsBlockedByVeyl": 0
+    },
+    {
+      "name": "enforce / sensors + IP rule",
+      "seeds": 5,
+      "positives": 50,
+      "vercelAloneFullyStopped": 10,
+      "vercelPlusVeyl": 45,
+      "additionalByVeyl": 35,
+      "precision": 1,
+      "recall": 0.875,
+      "falsePositiveKinds": null,
+      "missedKinds": [
+        "low_and_slow"
+      ],
+      "agentTimeToDetectMin": [
+        13.283333333333333,
+        13.033333333333333,
+        13.233333333333333,
+        13.166666666666666,
+        13.2
+      ],
+      "agentTimeToMitigateMin": [
+        14.25,
+        13.933333333333334,
+        13.933333333333334,
+        13.866666666666667,
+        14.083333333333334
+      ],
+      "agentAllowedRequests": [
+        107,
+        107,
+        106,
+        114,
+        106
+      ],
+      "apiCallsPerProjectHour": 76.52307692307693,
+      "rulesUsed": 10,
+      "ruleLimit": 40,
+      "staleIpMinutes": 0,
+      "benignRequestsBlockedByVeyl": 0
+    },
+    {
+      "name": "guards (persistent actions) / sensors",
+      "seeds": 5,
+      "positives": 50,
+      "vercelAloneFullyStopped": 10,
+      "vercelPlusVeyl": 50,
+      "additionalByVeyl": 40,
+      "precision": 0.8888888888888888,
+      "recall": 1,
+      "falsePositiveKinds": [
+        "authorized_pentest"
+      ],
+      "missedKinds": null,
+      "agentTimeToDetectMin": null,
+      "agentTimeToMitigateMin": [
+        11.933333333333334,
+        11.716666666666667,
+        11.733333333333333,
+        11.716666666666667,
+        11.933333333333334
+      ],
+      "agentAllowedRequests": [
+        91,
+        90,
+        91,
+        100,
+        90
+      ],
+      "apiCallsPerProjectHour": 73.84615384615385,
+      "rulesUsed": 12,
+      "ruleLimit": 40,
+      "staleIpMinutes": 0,
+      "benignRequestsBlockedByVeyl": 1685
+    },
+    {
+      "name": "telemetry delay 5 min / sensors",
+      "seeds": 5,
+      "positives": 50,
+      "vercelAloneFullyStopped": 10,
+      "vercelPlusVeyl": 45,
+      "additionalByVeyl": 35,
+      "precision": 1,
+      "recall": 0.875,
+      "falsePositiveKinds": null,
+      "missedKinds": [
+        "low_and_slow"
+      ],
+      "agentTimeToDetectMin": [
+        17.283333333333335,
+        17.033333333333335,
+        17.233333333333334,
+        17.166666666666668,
+        17.2
+      ],
+      "agentTimeToMitigateMin": null,
+      "agentAllowedRequests": [
+        361,
+        356,
+        359,
+        368,
+        360
+      ],
+      "apiCallsPerProjectHour": 72.46153846153847,
+      "rulesUsed": 9,
+      "ruleLimit": 40,
+      "staleIpMinutes": 0,
+      "benignRequestsBlockedByVeyl": 0
+    },
+    {
+      "name": "provider 20% error rate / sensors",
+      "seeds": 5,
+      "positives": 50,
+      "vercelAloneFullyStopped": 10,
+      "vercelPlusVeyl": 45,
+      "additionalByVeyl": 35,
+      "precision": 1,
+      "recall": 0.875,
+      "falsePositiveKinds": null,
+      "missedKinds": [
+        "low_and_slow"
+      ],
+      "agentTimeToDetectMin": [
+        13.583333333333334,
+        13.633333333333333,
+        13.133333333333333,
+        13.45,
+        13.216666666666667
+      ],
+      "agentTimeToMitigateMin": null,
+      "agentAllowedRequests": [
+        356,
+        355,
+        357,
+        352,
+        356
+      ],
+      "apiCallsPerProjectHour": 91.84615384615385,
+      "rulesUsed": 9,
+      "ruleLimit": 40,
+      "staleIpMinutes": 0,
+      "benignRequestsBlockedByVeyl": 0
+    },
+    {
+      "name": "enforce + 90 min Veyl outage",
+      "seeds": 5,
+      "positives": 50,
+      "vercelAloneFullyStopped": 10,
+      "vercelPlusVeyl": 45,
+      "additionalByVeyl": 35,
+      "precision": 1,
+      "recall": 0.875,
+      "falsePositiveKinds": null,
+      "missedKinds": [
+        "low_and_slow"
+      ],
+      "agentTimeToDetectMin": [
+        13.283333333333333,
+        13.033333333333333,
+        13.233333333333333,
+        13.166666666666666,
+        13.2
+      ],
+      "agentTimeToMitigateMin": [
+        14.25,
+        13.933333333333334,
+        13.933333333333334,
+        13.866666666666667,
+        14.083333333333334
+      ],
+      "agentAllowedRequests": [
+        107,
+        107,
+        106,
+        114,
+        106
+      ],
+      "apiCallsPerProjectHour": 46.75,
+      "rulesUsed": 9,
+      "ruleLimit": 40,
+      "staleIpMinutes": 2243,
+      "benignRequestsBlockedByVeyl": 0
+    },
+    {
+      "name": "guards + 90 min Veyl outage",
+      "seeds": 5,
+      "positives": 50,
+      "vercelAloneFullyStopped": 10,
+      "vercelPlusVeyl": 50,
+      "additionalByVeyl": 40,
+      "precision": 0.8888888888888888,
+      "recall": 1,
+      "falsePositiveKinds": [
+        "authorized_pentest"
+      ],
+      "missedKinds": null,
+      "agentTimeToDetectMin": null,
+      "agentTimeToMitigateMin": [
+        11.933333333333334,
+        11.716666666666667,
+        11.733333333333333,
+        11.716666666666667,
+        11.933333333333334
+      ],
+      "agentAllowedRequests": [
+        91,
+        90,
+        91,
+        100,
+        90
+      ],
+      "apiCallsPerProjectHour": 46,
+      "rulesUsed": 12,
+      "ruleLimit": 40,
+      "staleIpMinutes": 0,
+      "benignRequestsBlockedByVeyl": 1685
+    }
+  ]
+}

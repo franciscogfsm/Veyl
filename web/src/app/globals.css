@@ -1,0 +1,209 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* ------------------------------------------------------------------ *
+ * Veyl design tokens. Midnight / Ice / Steel / Silver.
+ * Glass is used for surfaces that float above the environment, never
+ * for everything. Data is monochrome; ember is reserved for "high".
+ * ------------------------------------------------------------------ */
+:root {
+  --midnight: #0b1017;
+  --ice: #c6e8f4;
+  --steel: #6193aa;
+  --silver: #9ca8b6;
+  --ember: #e39a78;
+
+  --bg: #eef3f6;
+  --bg-2: #e4ecf1;
+  --fg: #0b1017;
+  --fg-2: #3b4a5a;
+  --fg-3: #6b7a8a;
+  --line: rgb(11 16 23 / 0.08);
+  --line-2: rgb(11 16 23 / 0.14);
+  --glass: rgb(255 255 255 / 0.55);
+  --glass-2: rgb(255 255 255 / 0.72);
+  --glass-edge: rgb(255 255 255 / 0.85);
+  --glass-shadow: 0 1px 0 rgb(255 255 255 / 0.9) inset, 0 0 0 1px rgb(11 16 23 / 0.06), 0 12px 32px -12px rgb(30 60 80 / 0.18);
+  --accent: #2f6f8a;
+  --accent-soft: rgb(97 147 170 / 0.14);
+  --data-veyl: #2f7fa3;
+  --data-vercel: #8fa9b8;
+  --data-neutral: #c3ccd5;
+  --data-high: #c96f4a;
+  --specular: rgb(255 255 255 / 0.65);
+  --env-1: rgb(97 147 170 / 0.18);
+  --env-2: rgb(198 232 244 / 0.55);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #0b1017;
+  --bg-2: #0e151e;
+  --fg: #e6f1f6;
+  --fg-2: #a9b6c3;
+  --fg-3: #6f7d8c;
+  --line: rgb(198 232 244 / 0.07);
+  --line-2: rgb(198 232 244 / 0.12);
+  --glass: rgb(198 232 244 / 0.035);
+  --glass-2: rgb(198 232 244 / 0.06);
+  --glass-edge: rgb(198 232 244 / 0.16);
+  --glass-shadow: 0 1px 0 rgb(198 232 244 / 0.07) inset, 0 0 0 1px rgb(198 232 244 / 0.07), 0 24px 48px -24px rgb(0 0 0 / 0.6);
+  --accent: #c6e8f4;
+  --accent-soft: rgb(198 232 244 / 0.08);
+  --data-veyl: #c6e8f4;
+  --data-vercel: #6193aa;
+  --data-neutral: #3a4756;
+  --data-high: #e39a78;
+  --specular: rgb(198 232 244 / 0.16);
+  --env-1: rgb(97 147 170 / 0.16);
+  --env-2: rgb(198 232 244 / 0.05);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-2: var(--bg-2);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-3: var(--fg-3);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-ice: var(--ice);
+  --color-steel: var(--steel);
+  --color-silver: var(--silver);
+  --color-midnight: var(--midnight);
+  --color-ember: var(--data-high);
+  --color-veyl: var(--data-veyl);
+  --color-vercel: var(--data-vercel);
+  --color-neutral: var(--data-neutral);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+html {
+  background: var(--bg);
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  background: var(--bg);
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01", "cv11";
+  letter-spacing: -0.006em;
+}
+
+::selection {
+  background: rgb(97 147 170 / 0.35);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Environmental lighting: two soft light sources + film grain. Fixed, GPU-cheap. */
+.environment {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(1200px 600px at 12% -10%, var(--env-1), transparent 60%),
+    radial-gradient(900px 500px at 95% 0%, var(--env-2), transparent 60%),
+    radial-gradient(800px 800px at 50% 120%, var(--env-1), transparent 70%);
+}
+.environment::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* Liquid glass surface. --mx/--my are set by the cursor light (percent within element). */
+.glass {
+  position: relative;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: var(--glass-shadow);
+  border-radius: 14px;
+  isolation: isolate;
+}
+.glass::before {
+  /* refined edge: brighter on top, fading down — a hint of refraction */
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(180deg, var(--glass-edge), transparent 38%, transparent 70%, rgb(97 147 170 / 0.12));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.glass::after {
+  /* specular highlight following the cursor */
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, -20%), var(--specular), transparent 45%);
+  opacity: var(--spec, 0);
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+  z-index: -1;
+}
+.glass:hover {
+  --spec: 1;
+}
+.glass-strong {
+  background: var(--glass-2);
+}
+
+.hairline {
+  border-color: var(--line);
+}
+
+/* Focus: visible, quiet, consistent. */
+:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+/* Scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--line) 0%, var(--line-2) 50%, var(--line) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+  border-radius: 8px;
+}
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+.dot-grid {
+  background-image: radial-gradient(var(--line-2) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,123 @@
+package mitigate
+
+import (
+	"context"
+	"strings"
+
+	"github.com/veyl-dev/veyl/engine/internal/sensor"
+	"github.com/veyl-dev/veyl/engine/internal/vercel"
+)
+
+// SensorResult reports what InstallSensors changed. Customer rules are never touched.
+type SensorResult struct {
+	Plan     sensor.Plan `json:"plan"`
+	Inserted []string    `json:"inserted"`
+	Updated  []string    `json:"updated"`
+	Removed  []string    `json:"removed"`
+}
+
+// InstallSensors reconciles veyl:sensor:* log rules with the capacity-aware plan.
+func (m *Manager) InstallSensors(ctx context.Context, projectID, actor string, families []string) (SensorResult, error) {
+	m.mu.Lock()
+	p := m.projects[projectID]
+	if p == nil {
+		m.mu.Unlock()
+		return SensorResult{}, ErrNotFound
+	}
+	if !p.canWrite {
+		m.mu.Unlock()
+		return SensorResult{}, ErrNoWrite
+	}
+	fw, pid, tenant, limit := p.fw, p.providerID, p.tenant, p.policy.RuleLimit
+	m.mu.Unlock()
+
+	cfg, err := fw.GetConfig(ctx, pid)
+	if err != nil {
+		return SensorResult{}, err
+	}
+	existing := map[string]vercel.Rule{}
+	other := 0
+	for _, r := range cfg.Rules {
+		if strings.HasPrefix(r.Name, sensor.Prefix) {
+			existing[r.Name] = r
+		} else if r.Name != sensor.EnforceName {
+			other++
+		}
+	}
+	plan := sensor.Compile(limit, other, true, families)
+	res := SensorResult{Plan: plan}
+	want := map[string]bool{}
+	for _, cr := range plan.Rules {
+		want[cr.Rule.Name] = true
+		if cur, ok := existing[cr.Rule.Name]; ok {
+			if sameRule(cur, cr.Rule) {
+				continue
+			}
+			if err := fw.Patch(ctx, pid, vercel.PatchOp{Action: "rules.update", ID: cur.ID, Value: cr.Rule}); err != nil {
+				return res, err
+			}
+			res.Updated = append(res.Updated, cr.Rule.Name)
+			continue
+		}
+		if err := fw.Patch(ctx, pid, vercel.PatchOp{Action: "rules.insert", ID: nil, Value: cr.Rule}); err != nil {
+			return res, err
+		}
+		res.Inserted = append(res.Inserted, cr.Rule.Name)
+	}
+	for name, r := range existing {
+		if !want[name] {
+			if err := fw.Patch(ctx, pid, vercel.PatchOp{Action: "rules.remove", ID: r.ID, Value: nil}); err != nil {
+				return res, err
+			}
+			res.Removed = append(res.Removed, name)
+		}
+	}
+	m.log(tenant, projectID, actor, "sensors.reconciled", map[string]string{
+		"inserted": strings.Join(res.Inserted, ","), "updated": strings.Join(res.Updated, ","), "removed": strings.Join(res.Removed, ","),
+		"warnings": strings.Join(plan.Warnings, "; "),
+	})
+	return res, nil
+}
+
+// Uninstall removes every Veyl-owned rule (sensors and enforcement). Used on disconnect.
+func (m *Manager) Uninstall(ctx context.Context, projectID, actor string) ([]string, error) {
+	m.mu.Lock()
+	p := m.projects[projectID]
+	if p == nil {
+		m.mu.Unlock()
+		return nil, ErrNotFound
+	}
+	if !p.canWrite {
+		m.mu.Unlock()
+		return nil, ErrNoWrite
+	}
+	fw, pid, tenant := p.fw, p.providerID, p.tenant
+	m.mu.Unlock()
+	cfg, err := fw.GetConfig(ctx, pid)
+	if err != nil {
+		return nil, err
+	}
+	var removed []string
+	for _, r := range cfg.Rules {
+		if sensor.IsVeylRule(r.Name) {
+			if err := fw.Patch(ctx, pid, vercel.PatchOp{Action: "rules.remove", ID: r.ID, Value: nil}); err != nil {
+				return removed, err
+			}
+			removed = append(removed, r.Name)
+		}
+	}
+	m.log(tenant, projectID, actor, "veyl.uninstalled", map[string]string{"removed": strings.Join(removed, ",")})
+	return removed, nil
+}
+
+// Unregister forgets a project (after disconnect).
+func (m *Manager) Unregister(projectID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.projects, projectID)
+	for id, x := range m.mits {
+		if x.ProjectID == projectID {
+			delete(m.mits, id)
+		}
+	}
+}
