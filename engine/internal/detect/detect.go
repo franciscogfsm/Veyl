@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/veyl-dev/veyl/engine/internal/model"
-	"github.com/veyl-dev/veyl/engine/internal/sensor"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
 )
 
 type Config struct {
@@ -673,7 +673,7 @@ func summary(inc *model.Incident, probe []string) string {
 	case model.DeltaMitigatedByProvider:
 		fmt.Fprintf(&b, ". Vercel already mitigated it (%d requests).", mit)
 	case model.DeltaPartial:
-		fmt.Fprintf(&b, ". Vercel mitigated %d requests but allowed %d matched requests afterwards.", mit, allowed)
+		fmt.Fprintf(&b, ". Vercel mitigated %d requests, yet activity continued: %d matched requests were allowed in total.", mit, allowed)
 	case model.DeltaAdditional:
 		fmt.Fprintf(&b, ". The existing firewall allowed all %d matched requests.", allowed)
 	case model.DeltaVeylEnforced:
@@ -709,6 +709,20 @@ func hasSignal(s []model.Signal, id string) bool {
 }
 
 func appendTimeline(inc *model.Incident, t model.TimelineEntry) {
+	// One provider window = one entry: later polls extend its end and count.
+	if t.Kind == model.TLAggregated && t.Start != nil {
+		for i := len(inc.Timeline) - 1; i >= 0 && i >= len(inc.Timeline)-48; i-- {
+			x := &inc.Timeline[i]
+			if x.Kind == model.TLAggregated && x.Start != nil && x.Start.Equal(*t.Start) && x.Family == t.Family && x.Outcome == t.Outcome && x.RuleKind == t.RuleKind {
+				x.Count += t.Count
+				if t.End.After(*x.End) {
+					x.End = t.End // At stays: it records when Veyl first learned of this window
+				}
+				x.Note = fmt.Sprintf("%d requests %s", x.Count, strings.SplitN(x.Note, " ", 3)[2])
+				return
+			}
+		}
+	}
 	inc.Timeline = append(inc.Timeline, t)
 	if len(inc.Timeline) > 500 {
 		inc.Timeline = inc.Timeline[len(inc.Timeline)-500:]

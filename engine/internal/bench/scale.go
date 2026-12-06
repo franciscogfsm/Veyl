@@ -6,24 +6,24 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/veyl-dev/veyl/engine/internal/detect"
-	"github.com/veyl-dev/veyl/engine/internal/model"
-	"github.com/veyl-dev/veyl/engine/internal/sim"
+	"github.com/franciscogfsm/Veyl/engine/internal/detect"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/sim"
 )
 
 // ScaleResult measures the detection engine alone (normalized observations in,
 // incidents out) for many simulated projects. It excludes provider API latency,
 // JSON decoding and storage, and is NOT a production capacity claim.
 type ScaleResult struct {
-	Projects        int           `json:"projects"`
-	Minutes         int           `json:"minutes"`
-	Observations    int64         `json:"observations"`
-	ProcessTime     time.Duration `json:"processTimeNs"`
-	PerProjectPoll  time.Duration `json:"perProjectPollNs"` // mean Process() time per project per poll
-	ObsPerSecond    float64       `json:"observationsPerSecond"`
-	HeapMB          float64       `json:"heapMB"` // live heap after GC, engine state only
-	TrackedSources  int           `json:"trackedSources"`
-	Incidents       int           `json:"incidents"`
+	Projects       int           `json:"projects"`
+	Minutes        int           `json:"minutes"`
+	Observations   int64         `json:"observations"`
+	ProcessTime    time.Duration `json:"processTimeNs"`
+	PerProjectPoll time.Duration `json:"perProjectPollNs"` // mean Process() time per project per poll
+	ObsPerSecond   float64       `json:"observationsPerSecond"`
+	HeapMB         float64       `json:"heapMB"` // live heap after GC, engine state only
+	TrackedSources int           `json:"trackedSources"`
+	Incidents      int           `json:"incidents"`
 	// Provider API calls Veyl would make: one events read per poll plus one config read
 	// per 10 minutes, at the 60s base interval. Analytical, from the poll schedule.
 	APICallsPerProjectHour float64 `json:"apiCallsPerProjectHour"`

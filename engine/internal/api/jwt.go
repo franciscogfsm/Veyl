@@ -30,9 +30,9 @@ type Verifier struct {
 }
 
 type Claims struct {
-	Sub string `json:"sub"`
-	Exp int64  `json:"exp"`
-	Aud any    `json:"aud"`
+	Sub  string `json:"sub"`
+	Exp  int64  `json:"exp"`
+	Aud  any    `json:"aud"`
 	Role string `json:"role"`
 }
 

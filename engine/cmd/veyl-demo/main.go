@@ -13,9 +13,9 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/veyl-dev/veyl/engine/internal/bench"
-	"github.com/veyl-dev/veyl/engine/internal/model"
-	"github.com/veyl-dev/veyl/engine/internal/sensor"
+	"github.com/franciscogfsm/Veyl/engine/internal/bench"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
 )
 
 func main() {
@@ -52,12 +52,14 @@ func main() {
 			"experimental": f.Experimental, "promotable": f.Promotable})
 	}
 	type actor struct {
-		IP, Kind              string
-		ShouldMitigate        bool
-		Authorized            bool
-		VercelFull            bool
-		Confidence, Delta     string
-		Recommended           bool
+		IP             string `json:"ip"`
+		Kind           string `json:"kind"`
+		ShouldMitigate bool   `json:"shouldMitigate"`
+		Authorized     bool   `json:"authorized"`
+		VercelFull     bool   `json:"vercelFull"`
+		Confidence     string `json:"confidence"`
+		Delta          string `json:"delta"`
+		Recommended    bool   `json:"recommended"`
 	}
 	var actors []actor
 	for _, a := range shadow.Actors {
@@ -66,7 +68,7 @@ func main() {
 	ds := map[string]any{
 		"meta": map[string]any{
 			"synthetic": true, "generatedAt": time.Now().UTC(), "seed": *seed, "minutes": cfg.Minutes, "start": shadow.Start,
-			"notice": "Synthetic telemetry produced by Veyl's simulator and processed by the real Veyl engine. No real traffic, customers or IP addresses. All IPs are RFC 5737 documentation addresses.",
+			"notice":   "Synthetic telemetry produced by Veyl's simulator and processed by the real Veyl engine. No real traffic, customers or IP addresses. All IPs are RFC 5737 documentation addresses.",
 			"provider": map[string]any{"telemetryDelaySec": cfg.Sim.TelemetryDelay.Seconds(), "bucketMin": cfg.Sim.Bucket.Minutes()},
 		},
 		"project":   map[string]any{"id": bench.ProjectID, "name": "acme-storefront", "host": "acme-storefront.vercel.app", "plan": "pro", "mode": "shadow"},

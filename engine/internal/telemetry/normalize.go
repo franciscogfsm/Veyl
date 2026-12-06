@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/veyl-dev/veyl/engine/internal/model"
-	"github.com/veyl-dev/veyl/engine/internal/sensor"
-	"github.com/veyl-dev/veyl/engine/internal/vercel"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
+	"github.com/franciscogfsm/Veyl/engine/internal/vercel"
 )
 
 // RuleIndex maps provider rule IDs to ownership, built from the active firewall config.

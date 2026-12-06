@@ -1,0 +1,225 @@
+// Mirrors the engine's JSON (engine/internal/model). Keep in sync with Go structs.
+
+export type Outcome = "allowed" | "denied" | "challenged" | "logged" | "rate_limited" | "bypassed" | "unknown";
+export type RuleKind = "system" | "customer" | "sensor" | "veyl" | "unknown";
+export type Confidence = "none" | "low" | "medium" | "high";
+export type DeltaClass = "mitigated_by_provider" | "partially_mitigated" | "additional" | "veyl_enforced" | "unattributed";
+export type Mode = "shadow" | "approval" | "enforce";
+export type Label = "" | "malicious" | "legitimate" | "uncertain";
+
+export interface Observation {
+  projectId: string;
+  source: string;
+  host: string;
+  ruleId?: string;
+  ruleName?: string;
+  kind: RuleKind;
+  family?: string;
+  outcome: Outcome;
+  count: number;
+  start: string;
+  end: string;
+}
+
+export interface Signal {
+  id: string;
+  class: string;
+  weight: number;
+  observed: string;
+  why: string;
+  uncertainty: string;
+}
+
+export interface TimelineEntry {
+  kind: "aggregated" | "inferred" | "shadow" | "enforced" | "score";
+  at: string;
+  start?: string;
+  end?: string;
+  family?: string;
+  outcome?: Outcome;
+  ruleKind?: RuleKind;
+  count?: number;
+  score?: number;
+  note: string;
+}
+
+export interface ShadowDecision {
+  decidedAt: string;
+  action: string;
+  scope: string;
+  ttl: string;
+  reason: string;
+  allowedAfter: number;
+  additional: boolean;
+}
+
+export interface Incident {
+  id: string;
+  tenantId: string;
+  projectId: string;
+  source: string;
+  campaignId?: string;
+  firstSeen: string;
+  lastSeen: string;
+  score: number;
+  confidence: Confidence;
+  signals: Signal[];
+  families: Record<string, number>;
+  outcomes: Partial<Record<Outcome, number>>;
+  delta: DeltaClass;
+  summary: string;
+  recommendMitigation: boolean;
+  recommendWhy: string;
+  uncertainty: string[];
+  coverage: { sensorsInstalled: boolean; families: string[] | null; missing: string[] | null; note: string };
+  timeline?: TimelineEntry[];
+  label?: Label;
+  shadow?: ShadowDecision;
+  status: "open" | "closed";
+}
+
+export interface DeltaReport {
+  incidents: number;
+  byClass: Partial<Record<DeltaClass, number>>;
+  byConfidence: Partial<Record<Confidence, number>>;
+  providerMitigatedRequests: number;
+  allowedMatchedRequests: number;
+  veylMitigatedRequests: number;
+  additionalIncidents: number;
+  shadowWouldMitigate: number;
+  shadowAllowedAfter: number;
+  shadowRedundant: number;
+  firewall: {
+    systemMitigated: number;
+    customerMitigated: number;
+    veylMitigated: number;
+    sensorObserved: number;
+    mitigatedSources: number;
+    sensorSources: number;
+  };
+  labels: Record<string, number>;
+  precision: number | null;
+  precisionSample: number;
+  notes: string[];
+}
+
+export interface Mitigation {
+  id: string;
+  tenantId: string;
+  projectId: string;
+  incidentId: string;
+  source: string;
+  action: string;
+  mechanism: string;
+  status: "proposed" | "approved" | "applied" | "expired" | "rolled_back" | "rejected" | "suppressed";
+  reason: string;
+  createdAt: string;
+  appliedAt?: string;
+  expiresAt: string;
+  actor: string;
+}
+
+export interface AuditEntry {
+  seq: number;
+  at: string;
+  tenantId: string;
+  projectId?: string;
+  actor: string;
+  action: string;
+  detail?: Record<string, string>;
+  prev: string;
+  hash: string;
+}
+
+export interface Health {
+  lastPoll: string;
+  lastSuccess: string;
+  lastError?: string;
+  consecutiveErrors: number;
+  intervalNs: number;
+  rowsLastPoll: number;
+  truncated: boolean;
+  newestData: string;
+  freshnessLagNs: number;
+  rulesUsed: number;
+  ruleLimit: number;
+  sensorRules: string[] | null;
+  enforceRule: boolean;
+  firewallEnabled: boolean;
+  canWrite: boolean;
+  api: { calls: number; throttled: number; remaining: number; resetUnix: number };
+  missingPermission?: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  plan: string;
+  mode: Mode;
+  provider_project_id?: string;
+  sensors_installed?: boolean;
+  allowlist?: string[] | null;
+  write_connection_id?: string;
+  health?: Health;
+}
+
+export interface SensorFamily {
+  id: string;
+  title: string;
+  description: string;
+  weight: number;
+  experimental: boolean;
+  promotable?: boolean;
+}
+
+export interface SensorRuleView {
+  name: string;
+  families: string[];
+  conditionGroups?: number;
+  rule: unknown;
+}
+
+export interface GuardEvidence {
+  family: string;
+  title: string;
+  sources: number;
+  corroborated: number;
+  legitimate: number;
+  active: string;
+  recommend: boolean;
+  reason: string;
+}
+
+export interface Snapshot {
+  minute: number;
+  at: string;
+  outcomes: Record<string, number>;
+  openIncidents: number;
+  high: number;
+}
+
+export interface DemoActor {
+  ip: string;
+  kind: string;
+  shouldMitigate: boolean;
+  authorized: boolean;
+  vercelFull: boolean;
+  confidence: string;
+  delta: string;
+  recommended: boolean;
+}
+
+export interface DemoDataset {
+  meta: { synthetic: true; generatedAt: string; seed: number; minutes: number; start: string; notice: string; provider: { telemetryDelaySec: number; bucketMin: number } };
+  project: { id: string; name: string; host: string; plan: string; mode: Mode };
+  health: Health;
+  sensors: { rules: SensorRuleView[]; families: SensorFamily[]; plan: { limit: number; usedByOther: number; warnings: string[] | null } };
+  incidents: Incident[];
+  delta: DeltaReport;
+  snapshots: Snapshot[];
+  feed: Observation[];
+  audit: AuditEntry[];
+  actors: DemoActor[];
+  enforce: { delta: DeltaReport; mitigations: Mitigation[]; incidents: Incident[]; audit: AuditEntry[] };
+  score: Record<"shadow" | "enforce", { TP: number; FP: number; FN: number; Precision: number; Recall: number; VercelAloneFull: number; VercelPlusVeyl: number; Positives: number; MissedKinds: string[] | null }>;
+}

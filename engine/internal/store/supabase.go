@@ -10,8 +10,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/veyl-dev/veyl/engine/internal/audit"
-	"github.com/veyl-dev/veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/audit"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
 )
 
 // Supabase talks to PostgREST with the service role key. The key bypasses RLS, so this
@@ -94,7 +94,12 @@ func (s *Supabase) DeleteConnection(tenant, id string) error {
 	return s.req(http.MethodDelete, "connections", url.Values{"id": {eq(id)}, "tenant_id": {eq(tenant)}}, nil, nil, "")
 }
 
-func (s *Supabase) PutProject(p Project) error { return s.upsert("projects", p) }
+func (s *Supabase) PutProject(p Project) error {
+	if p.Allowlist == nil {
+		p.Allowlist = []string{} // column is NOT NULL
+	}
+	return s.upsert("projects", p)
+}
 
 func (s *Supabase) ListProjects(tenant string) ([]Project, error) {
 	q := url.Values{"order": {"created_at.asc"}}

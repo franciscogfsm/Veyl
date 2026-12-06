@@ -9,14 +9,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/veyl-dev/veyl/engine/internal/audit"
-	"github.com/veyl-dev/veyl/engine/internal/detect"
-	"github.com/veyl-dev/veyl/engine/internal/model"
-	"github.com/veyl-dev/veyl/engine/internal/mitigate"
-	"github.com/veyl-dev/veyl/engine/internal/sensor"
-	"github.com/veyl-dev/veyl/engine/internal/store"
-	"github.com/veyl-dev/veyl/engine/internal/telemetry"
-	"github.com/veyl-dev/veyl/engine/internal/vercel"
+	"github.com/franciscogfsm/Veyl/engine/internal/audit"
+	"github.com/franciscogfsm/Veyl/engine/internal/detect"
+	"github.com/franciscogfsm/Veyl/engine/internal/mitigate"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
+	"github.com/franciscogfsm/Veyl/engine/internal/store"
+	"github.com/franciscogfsm/Veyl/engine/internal/telemetry"
+	"github.com/franciscogfsm/Veyl/engine/internal/vercel"
 )
 
 type Options struct {
@@ -98,6 +98,7 @@ func New(opt Options, st store.Store, lg *slog.Logger) *Engine {
 	a := audit.New(10_000, st.PutAudit)
 	e := &Engine{Opt: opt, Detect: detect.New(detect.DefaultConfig()), Audit: a, Store: st, Log: lg, Now: time.Now,
 		proj: map[string]*runtime{}, subs: map[chan LiveEvent]string{}}
+	a.Now = func() time.Time { return e.Now() }
 	e.Mit = mitigate.New(a)
 	e.Mit.Now = func() time.Time { return e.Now() }
 	e.Mit.OnChange = func(m model.Mitigation) {

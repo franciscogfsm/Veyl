@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/veyl-dev/veyl/engine/internal/audit"
-	"github.com/veyl-dev/veyl/engine/internal/model"
-	"github.com/veyl-dev/veyl/engine/internal/vercel"
+	"github.com/franciscogfsm/Veyl/engine/internal/audit"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/vercel"
 )
 
 type fakeFW struct {
@@ -273,5 +273,19 @@ func TestGuardPromoteKillDemote(t *testing.T) {
 	}
 	if err := m.DemoteGuard(ctx, "p1", "secrets", "alice"); err != nil || len(fw.cfg.Rules) != 1 {
 		t.Fatalf("demote failed: %v %+v", err, fw.cfg.Rules)
+	}
+}
+
+func TestGuardExcludesAllowlist(t *testing.T) {
+	m, _, _ := setup(t, model.ModeShadow, true)
+	r, err := m.PromoteGuard(context.Background(), "p1", "secrets", "1h", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range r.ConditionGroup {
+		last := g.Conditions[len(g.Conditions)-1]
+		if last.Type != "ip_address" || !last.Neg || last.Op != "inc" {
+			t.Fatalf("guard group lacks allowlist exclusion: %+v", g)
+		}
 	}
 }

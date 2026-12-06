@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 480">
+  <defs>
+    <radialGradient id="a" cx="12%" cy="-10%" r="80%"><stop offset="0" stop-color="#6193aa" stop-opacity=".38"/><stop offset="1" stop-color="#6193aa" stop-opacity="0"/></radialGradient>
+    <radialGradient id="b" cx="100%" cy="0%" r="60%"><stop offset="0" stop-color="#c6e8f4" stop-opacity=".12"/><stop offset="1" stop-color="#c6e8f4" stop-opacity="0"/></radialGradient>
+    <pattern id="d" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#c6e8f4" fill-opacity=".06"/></pattern>
+  </defs>
+  <rect width="1600" height="480" fill="#0b1017"/><rect width="1600" height="480" fill="url(#d)"/><rect width="1600" height="480" fill="url(#a)"/><rect width="1600" height="480" fill="url(#b)"/>
+  <g transform="translate(742 70) scale(2.4)"><path d="M5 9 L24 40 L43 9 H33 L24 25 L15 9 Z" fill="#c6e8f4"/><path d="M15 9 L24 25 L33 9 L24 15 Z" fill="#6193aa"/></g>
+  <text x="800" y="280" text-anchor="middle" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="94" font-weight="600" letter-spacing="-4" fill="#e6f1f6">Invisible by design.</text>
+  <text x="800" y="340" text-anchor="middle" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="33" fill="#9ca8b6">Stop autonomous threats. Without touching your application.</text>
+  <text x="800" y="446" text-anchor="middle" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="20" fill="#6193aa" letter-spacing="1">0 PROXIES · 0 DNS CHANGES · 0 LINES OF CODE · DETECT ATTACKS. NOT AI.</text>
+</svg>

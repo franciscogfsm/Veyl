@@ -1,0 +1,111 @@
+"use client";
+
+import { ArrowUpRight, Play } from "lucide-react";
+import Link from "next/link";
+import { AreaChart, Bar, DeltaFlow, Legend } from "@/components/charts/charts";
+import { ConfBadge, DeltaBadge, Loading, PageHeader, TextLink, activitySeries } from "@/components/console/common";
+import { Badge, ButtonLink, Glass, Panel, Stat } from "@/components/ui/primitives";
+import { useConsole } from "@/lib/console";
+import { ago, dur, fam, n } from "@/lib/format";
+import type { DeltaReport } from "@/lib/types";
+
+export function deltaFlows(d: DeltaReport) {
+  const partial = d.byClass.partially_mitigated ?? 0;
+  const vercel = Math.max(0, d.firewall.mitigatedSources - partial);
+  const additional = Math.max(0, d.additionalIncidents - partial);
+  const low = d.byConfidence.low ?? 0;
+  return {
+    total: vercel + partial + additional + low,
+    flows: [
+      { key: "vercel", label: "Stopped by Vercel", sub: "No Veyl action needed or counted", value: vercel, color: "var(--data-vercel)" },
+      { key: "partial", label: "Partially stopped", sub: "Vercel blocked some; the rest got through", value: partial, color: "var(--steel)" },
+      { key: "additional", label: "Missed by your firewall", sub: "Allowed through, flagged by Veyl", value: additional, color: "var(--data-veyl)", emphasis: true },
+      { key: "low", label: "Below threshold", sub: "Watched, never acted on", value: low, color: "var(--data-neutral)" },
+    ],
+  };
+}
+
+export function Overview() {
+  const c = useConsole();
+  if (!c.ready) return <Loading />;
+  const d = c.delta;
+  if (!c.project || !d) {
+    return (
+      <>
+        <PageHeader title="Overview" />
+        <Glass className="p-10 text-center">
+          <p className="text-[15px] font-medium">No project connected</p>
+          <p className="mt-1 text-[13px] text-fg-3">Connect a Vercel project to start Shadow Mode. Nothing is blocked until you decide.</p>
+          <ButtonLink href={c.base + "/connect"} variant="primary" className="mt-5">Connect Vercel</ButtonLink>
+        </Glass>
+      </>
+    );
+  }
+  const s = activitySeries(c.snapshots, c.feed, c.now);
+  const { total, flows } = deltaFlows(d);
+  const top = c.incidents.filter((i) => i.confidence !== "none").slice(0, 6);
+  const replay = c.incidents.find((i) => i.confidence === "high" && i.delta === "partially_mitigated") ?? c.incidents.find((i) => i.confidence === "high");
+  const h = c.health;
+  return (
+    <>
+      <PageHeader
+        title="Overview"
+        description={c.kind === "demo" ? "A 130-minute synthetic scenario, processed by the real Veyl engine. Your firewall's outcomes and Veyl's detections, side by side." : `Last telemetry ${h?.lastSuccess ? ago(h.lastSuccess, c.now) : "pending"}.`}
+        actions={replay && <ButtonLink href={`${c.base}/replay/${replay.id}`} variant="primary"><Play className="size-3.5" /> Replay latest attack</ButtonLink>}
+      />
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Glass className="p-5"><Stat label="Missed by your firewall" value={Math.max(0, d.additionalIncidents)} tone="veyl" hint="Medium or high confidence, allowed through at least in part" /></Glass>
+        <Glass className="p-5"><Stat label="Requests mitigated by Vercel" value={d.firewall.systemMitigated + d.firewall.customerMitigated} tone="vercel" hint="Native rules and system protection. Never counted as Veyl's." /></Glass>
+        <Glass className="p-5"><Stat label="Shadow decisions" value={d.shadowWouldMitigate} hint={`≥ ${n(d.shadowAllowedAfter)} matched requests allowed after Veyl would have blocked`} /></Glass>
+        <Glass className="p-5"><Stat label="Open incidents" value={c.incidents.filter((i) => i.status === "open").length} hint={`${c.incidents.filter((i) => i.confidence === "high").length} high confidence`} /></Glass>
+      </div>
+      <div className="mt-4 grid gap-4 xl:grid-cols-[1.35fr_1fr]">
+        <Panel title="Protection Delta" sub="Suspicious sources, by what actually happened to them" action={<TextLink href={c.base + "/delta"}>Details</TextLink>}>
+          <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={240} />
+        </Panel>
+        <Panel title="Activity" sub="Requests per minute that matched a firewall rule or a Veyl sensor" action={<Legend items={[{ label: "Mitigated by Vercel", color: "var(--data-vercel)" }, { label: "Allowed, observed by sensors", color: "var(--data-veyl)" }]} />}>
+          {s.labels.length > 1 ? (
+            <AreaChart labels={s.labels} series={[{ key: "m", label: "Mitigated", color: "var(--data-vercel)", values: s.mitigated }, { key: "o", label: "Observed", color: "var(--data-veyl)", values: s.observed }]} height={230} />
+          ) : (
+            <p className="py-16 text-center text-[13px] text-fg-3">Waiting for the first telemetry window.</p>
+          )}
+        </Panel>
+      </div>
+      <div className="mt-4 grid gap-4 xl:grid-cols-[1.35fr_1fr]">
+        <Panel title="Incidents" sub="Deduplicated per source, explained, never auto-blocked in Shadow Mode" action={<TextLink href={c.base + "/incidents"}>All incidents</TextLink>}>
+          <ul className="-mx-2 divide-y divide-line">
+            {top.map((i) => (
+              <li key={i.id}>
+                <Link href={`${c.base}/incidents/${i.id}`} className="group flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-accent-soft">
+                  <ConfBadge c={i.confidence} />
+                  <span className="w-28 shrink-0 font-mono text-[12px] text-fg-2">{i.source}</span>
+                  <span className="min-w-0 flex-1 truncate text-[13px] text-fg-2">{i.summary}</span>
+                  <span className="hidden md:block"><DeltaBadge d={i.delta} /></span>
+                  <ArrowUpRight className="size-3.5 text-fg-3 opacity-0 transition-opacity group-hover:opacity-100" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+        <Panel title="Coverage" sub="What Veyl can and cannot see on this project">
+          <div className="space-y-4 text-[13px]">
+            <div>
+              <div className="mb-1.5 flex justify-between text-fg-3"><span>Custom rule capacity</span><span className="tabular text-fg-2">{h?.rulesUsed ?? 0} / {h?.ruleLimit ?? 40}</span></div>
+              <Bar value={h?.rulesUsed ?? 0} max={h?.ruleLimit ?? 40} color="var(--steel)" />
+            </div>
+            <div className="flex justify-between"><span className="text-fg-3">Newest matched telemetry</span><span className="tabular">{h ? dur(h.freshnessLagNs) : "—"}</span></div>
+            <div className="flex justify-between"><span className="text-fg-3">Adaptive poll interval</span><span className="tabular">{h ? dur(h.intervalNs) : "—"}</span></div>
+            <div>
+              <p className="mb-2 text-fg-3">Log-only sensors</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(h?.sensorRules ?? []).map((f) => <Badge key={f} tone="outline">{fam(f)}</Badge>)}
+                {!h?.sensorRules?.length && <Badge tone="muted">None. Read-only mode sees existing rules only.</Badge>}
+              </div>
+            </div>
+            <p className="text-[12px] leading-relaxed text-fg-3">Veyl reads policy-level aggregates from the Vercel Firewall API. It never sees request bodies, headers or cookies, and it is not in your request path.</p>
+          </div>
+        </Panel>
+      </div>
+    </>
+  );
+}

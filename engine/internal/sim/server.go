@@ -5,14 +5,15 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/veyl-dev/veyl/engine/internal/sensor"
-	"github.com/veyl-dev/veyl/engine/internal/vercel"
+	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
+	"github.com/franciscogfsm/Veyl/engine/internal/vercel"
 )
 
 // Options model provider behaviour that affects Veyl.
@@ -45,12 +46,12 @@ type persistBlock struct {
 }
 
 type Project struct {
-	ID     string
-	Host   string
-	Actors []Actor
-	rules  []vercel.Rule
-	rows   map[string]*row
-	nextID int
+	ID      string
+	Host    string
+	Actors  []Actor
+	rules   []vercel.Rule
+	rows    map[string]*row
+	nextID  int
 	persist map[string]persistBlock // native persistent actions: ip -> block
 	// Ground-truth accounting for benchmarks.
 	Truth map[string]*Truth
@@ -213,7 +214,7 @@ func (s *Server) evaluate(p *Project, a Actor, e Emit, perMinute int, t time.Tim
 		}
 	}
 	if e.Family != "" {
-		if g := p.rule(sensor.GuardPrefix + e.Family); g != nil {
+		if g := p.rule(sensor.GuardPrefix + e.Family); g != nil && !excluded(g, a.IP) {
 			s.record(p, g.ID, g.Name, "deny", "customer-action", a.IP, t, n)
 			tr.DeniedBy["veyl"] += n
 			if tr.FirstVeylDeny.IsZero() {
@@ -403,6 +404,32 @@ func (s *Server) patch(w http.ResponseWriter, req *http.Request, p *Project) {
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// excluded reports whether a rule's negated ip_address condition exempts ip.
+func excluded(r *vercel.Rule, ip string) bool {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false
+	}
+	for _, g := range r.ConditionGroup {
+		for _, c := range g.Conditions {
+			if c.Type != "ip_address" || !c.Neg {
+				continue
+			}
+			vals, _ := c.Value.([]any)
+			for _, v := range vals {
+				s, _ := v.(string)
+				if pfx, err := netip.ParsePrefix(s); err == nil && pfx.Contains(addr) {
+					return true
+				}
+				if s == ip {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // Advance moves the simulated clock without generating traffic (outage tests).

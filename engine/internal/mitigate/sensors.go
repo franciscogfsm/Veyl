@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/veyl-dev/veyl/engine/internal/sensor"
-	"github.com/veyl-dev/veyl/engine/internal/vercel"
+	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
+	"github.com/franciscogfsm/Veyl/engine/internal/vercel"
 )
 
 // SensorResult reports what InstallSensors changed. Customer rules are never touched.

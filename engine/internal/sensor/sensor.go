@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/veyl-dev/veyl/engine/internal/vercel"
+	"github.com/franciscogfsm/Veyl/engine/internal/vercel"
 )
 
 const (
@@ -248,13 +248,26 @@ var GuardDurations = []string{"5m", "15m", "1h", "6h", "1d"}
 // GuardRule compiles a promotable family into a native deny rule with a persistent
 // action: Vercel blocks the triggering IP for the duration and expires it natively,
 // so enforcement stays bounded even if Veyl is offline.
-func GuardRule(f Family, duration string, active bool) vercel.Rule {
+// exclude (allowlisted IPs/CIDRs) is ANDed into every group as a negated ip_address
+// condition: guards run natively at the edge and never see Veyl's allowlist otherwise.
+func GuardRule(f Family, duration string, active bool, exclude []string) vercel.Rule {
 	d := duration
+	groups := f.Groups
+	if len(exclude) > 0 {
+		if len(exclude) > 75 {
+			exclude = exclude[:75] // shortcut: one condition holds 75 values; larger allowlists need a shared condition
+		}
+		groups = make([]vercel.ConditionGroup, len(f.Groups))
+		for i, g := range f.Groups {
+			cs := append(append([]vercel.Condition(nil), g.Conditions...), vercel.Condition{Type: "ip_address", Op: "inc", Neg: true, Value: exclude})
+			groups[i] = vercel.ConditionGroup{Conditions: cs}
+		}
+	}
 	return vercel.Rule{
 		Name:           GuardPrefix + f.ID,
-		Description:    "Veyl guard: denies " + f.Title + " and blocks the source for " + duration + " (native persistent action, expires without Veyl).",
+		Description:    "Veyl guard: denies " + f.Title + " and blocks the source for " + duration + " (native persistent action, expires without Veyl). Allowlist excluded.",
 		Active:         active,
-		ConditionGroup: f.Groups,
+		ConditionGroup: groups,
 		Action:         vercel.RuleAction{Mitigate: &vercel.Mitigate{Action: "deny", ActionDuration: &d}},
 	}
 }

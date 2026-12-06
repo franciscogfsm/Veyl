@@ -1,0 +1,52 @@
+# Veyl self-hosted. `docker compose up -d` → engine :8080, dashboard :3000.
+# For a public server, add the `tls` profile: `docker compose --profile tls up -d`.
+services:
+  engine:
+    build: ./engine
+    image: ghcr.io/franciscogfsm/veyl-engine:latest
+    restart: unless-stopped
+    env_file: .env
+    ports: ["127.0.0.1:8080:8080"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "/veyl", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  web:
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_VEYL_API_URL: ${NEXT_PUBLIC_VEYL_API_URL:-http://localhost:8080}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+    image: ghcr.io/franciscogfsm/veyl-web:latest
+    restart: unless-stopped
+    ports: ["127.0.0.1:3000:3000"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    depends_on: [engine]
+
+  caddy:
+    profiles: ["tls"]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      VEYL_DOMAIN: ${VEYL_DOMAIN:?set VEYL_DOMAIN for the tls profile}
+      VEYL_API_DOMAIN: ${VEYL_API_DOMAIN:?set VEYL_API_DOMAIN for the tls profile}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [engine, web]
+
+volumes:
+  caddy_data:

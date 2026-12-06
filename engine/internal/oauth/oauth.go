@@ -20,8 +20,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/veyl-dev/veyl/engine/internal/crypto"
-	"github.com/veyl-dev/veyl/engine/internal/store"
+	"github.com/franciscogfsm/Veyl/engine/internal/crypto"
+	"github.com/franciscogfsm/Veyl/engine/internal/store"
 )
 
 const (
@@ -34,7 +34,9 @@ type App struct {
 	ClientID, ClientSecret, RedirectURL string
 }
 
-func (a App) Configured() bool { return a.ClientID != "" && a.ClientSecret != "" && a.RedirectURL != "" }
+func (a App) Configured() bool {
+	return a.ClientID != "" && a.ClientSecret != "" && a.RedirectURL != ""
+}
 
 // Secret is the sealed credential payload. Never serialized to clients or logs.
 type Secret struct {

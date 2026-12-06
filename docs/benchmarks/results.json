@@ -1,7 +1,7 @@
 {
   "environment": {
     "cpus": "20",
-    "date": "2026-12-06T16:53:49Z",
+    "date": "2026-12-06T17:29:49Z",
     "go": "go1.27.4",
     "os": "windows/amd64",
     "simulatedProviderDefaults": "{TelemetryDelay:1m0s Bucket:5m0s FailRate:0 RateLimit:0 DDoSPerMinute:600}"
@@ -11,10 +11,10 @@
       "projects": 100,
       "minutes": 30,
       "observations": 12941,
-      "processTimeNs": 25009700,
-      "perProjectPollNs": 8336,
-      "observationsPerSecond": 517439.233577372,
-      "heapMB": 3.318145751953125,
+      "processTimeNs": 23697200,
+      "perProjectPollNs": 7899,
+      "observationsPerSecond": 546098.273213713,
+      "heapMB": 3.0444183349609375,
       "trackedSources": 1199,
       "incidents": 200,
       "apiCallsPerProjectHour": 66
@@ -23,10 +23,10 @@
       "projects": 1000,
       "minutes": 30,
       "observations": 129301,
-      "processTimeNs": 378481600,
-      "perProjectPollNs": 12616,
-      "observationsPerSecond": 341630.87452600076,
-      "heapMB": 33.26624298095703,
+      "processTimeNs": 199435100,
+      "perProjectPollNs": 6647,
+      "observationsPerSecond": 648336.2256694032,
+      "heapMB": 33.266334533691406,
       "trackedSources": 12186,
       "incidents": 2000,
       "apiCallsPerProjectHour": 66
@@ -35,10 +35,10 @@
       "projects": 10000,
       "minutes": 30,
       "observations": 1292405,
-      "processTimeNs": 4403760100,
-      "perProjectPollNs": 14679,
-      "observationsPerSecond": 293477.61246122373,
-      "heapMB": 332.21107482910156,
+      "processTimeNs": 2316337100,
+      "perProjectPollNs": 7721,
+      "observationsPerSecond": 557952.035565117,
+      "heapMB": 332.219970703125,
       "trackedSources": 121550,
       "incidents": 20000,
       "apiCallsPerProjectHour": 66
@@ -156,11 +156,9 @@
       "vercelAloneFullyStopped": 10,
       "vercelPlusVeyl": 50,
       "additionalByVeyl": 40,
-      "precision": 0.8888888888888888,
+      "precision": 1,
       "recall": 1,
-      "falsePositiveKinds": [
-        "authorized_pentest"
-      ],
+      "falsePositiveKinds": null,
       "missedKinds": null,
       "agentTimeToDetectMin": null,
       "agentTimeToMitigateMin": [
@@ -181,7 +179,7 @@
       "rulesUsed": 12,
       "ruleLimit": 40,
       "staleIpMinutes": 0,
-      "benignRequestsBlockedByVeyl": 1685
+      "benignRequestsBlockedByVeyl": 0
     },
     {
       "name": "telemetry delay 5 min / sensors",
@@ -288,7 +286,7 @@
       "apiCallsPerProjectHour": 46.75,
       "rulesUsed": 9,
       "ruleLimit": 40,
-      "staleIpMinutes": 2243,
+      "staleIpMinutes": 2240,
       "benignRequestsBlockedByVeyl": 0
     },
     {
@@ -298,11 +296,9 @@
       "vercelAloneFullyStopped": 10,
       "vercelPlusVeyl": 50,
       "additionalByVeyl": 40,
-      "precision": 0.8888888888888888,
+      "precision": 1,
       "recall": 1,
-      "falsePositiveKinds": [
-        "authorized_pentest"
-      ],
+      "falsePositiveKinds": null,
       "missedKinds": null,
       "agentTimeToDetectMin": null,
       "agentTimeToMitigateMin": [
@@ -323,7 +319,7 @@
       "rulesUsed": 12,
       "ruleLimit": 40,
       "staleIpMinutes": 0,
-      "benignRequestsBlockedByVeyl": 1685
+      "benignRequestsBlockedByVeyl": 0
     }
   ]
 }

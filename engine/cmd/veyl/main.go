@@ -20,14 +20,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/veyl-dev/veyl/engine/internal/api"
-	"github.com/veyl-dev/veyl/engine/internal/crypto"
-	"github.com/veyl-dev/veyl/engine/internal/engine"
-	"github.com/veyl-dev/veyl/engine/internal/model"
-	"github.com/veyl-dev/veyl/engine/internal/oauth"
-	"github.com/veyl-dev/veyl/engine/internal/sim"
-	"github.com/veyl-dev/veyl/engine/internal/store"
-	"github.com/veyl-dev/veyl/engine/internal/vercel"
+	"github.com/franciscogfsm/Veyl/engine/internal/api"
+	"github.com/franciscogfsm/Veyl/engine/internal/crypto"
+	"github.com/franciscogfsm/Veyl/engine/internal/engine"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/oauth"
+	"github.com/franciscogfsm/Veyl/engine/internal/sim"
+	"github.com/franciscogfsm/Veyl/engine/internal/store"
+	"github.com/franciscogfsm/Veyl/engine/internal/vercel"
 )
 
 func env(k, def string) string {
@@ -39,10 +39,20 @@ func env(k, def string) string {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: veyl serve [--sim] | veyl keygen")
+		fmt.Fprintln(os.Stderr, "usage: veyl serve [--sim] | veyl keygen | veyl healthcheck")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
+	case "healthcheck": // for container health probes (the image has no shell or curl)
+		addr := env("VEYL_ADDR", ":8080")
+		if addr[0] == ':' {
+			addr = "127.0.0.1" + addr
+		}
+		c := &http.Client{Timeout: 3 * time.Second}
+		resp, err := c.Get("http://" + addr + "/healthz")
+		if err != nil || resp.StatusCode != 200 {
+			os.Exit(1)
+		}
 	case "keygen":
 		fmt.Printf("VEYL_MASTER_KEYS=k%s:%s\n", time.Now().UTC().Format("20060102"), crypto.NewKey())
 	case "serve":
@@ -129,6 +139,22 @@ func serve(simMode bool) error {
 	hs := &http.Server{Addr: env("VEYL_ADDR", ":8080"), Handler: mux, ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second}
 	go eng.Run(ctx)
+	if sb, ok := st.(*store.Supabase); ok {
+		go func() { // data retention: delete and pseudonymize on schedule (see supabase/migrations)
+			t := time.NewTicker(time.Hour)
+			defer t.Stop()
+			for {
+				if err := sb.Retention(); err != nil {
+					lg.Error("retention", "err", err)
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		}()
+	}
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

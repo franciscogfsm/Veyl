@@ -5,8 +5,8 @@ package delta
 import (
 	"strings"
 
-	"github.com/veyl-dev/veyl/engine/internal/detect"
-	"github.com/veyl-dev/veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/detect"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
 )
 
 // MinLabelsForRates is the minimum reviewed sample before Veyl shows a precision figure.
@@ -32,10 +32,10 @@ type Report struct {
 	// Everything the native firewall handled, including sources that never became incidents.
 	Firewall FirewallTotals `json:"firewall"`
 
-	Labels      map[string]int `json:"labels"`
-	Precision   *float64       `json:"precision"` // nil until MinLabelsForRates reviewed shadow decisions
-	PrecisionN  int            `json:"precisionSample"`
-	Notes       []string       `json:"notes"`
+	Labels     map[string]int `json:"labels"`
+	Precision  *float64       `json:"precision"` // nil until MinLabelsForRates reviewed shadow decisions
+	PrecisionN int            `json:"precisionSample"`
+	Notes      []string       `json:"notes"`
 }
 
 type FirewallTotals struct {

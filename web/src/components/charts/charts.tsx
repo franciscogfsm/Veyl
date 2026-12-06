@@ -1,0 +1,331 @@
+"use client";
+
+import { motion, useReducedMotion } from "motion/react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { fam } from "@/lib/format";
+
+/* ---------------------------------------------------------------- *
+ * Smooth path (monotone cubic) — no overshoot, honest to the data.
+ * ---------------------------------------------------------------- */
+function monotone(pts: [number, number][]) {
+  if (pts.length < 2) return pts.length ? `M${pts[0][0]},${pts[0][1]}` : "";
+  const n = pts.length;
+  const dx = (i: number) => pts[i + 1][0] - pts[i][0];
+  const m = pts.slice(0, -1).map((p, i) => (pts[i + 1][1] - p[1]) / (dx(i) || 1));
+  const t = pts.map((_, i) => (i === 0 ? m[0] : i === n - 1 ? m[n - 2] : m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2));
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = dx(i) / 3;
+    d += `C${pts[i][0] + h},${pts[i][1] + t[i] * h} ${pts[i + 1][0] - h},${pts[i + 1][1] - t[i + 1] * h} ${pts[i + 1][0]},${pts[i + 1][1]}`;
+  }
+  return d;
+}
+
+/* ---------------------------------------------------------------- *
+ * Area chart with stacked series and a crosshair.
+ * ---------------------------------------------------------------- */
+export interface Series {
+  key: string;
+  label: string;
+  color: string;
+  values: number[];
+}
+
+export function AreaChart({ series, labels, height = 180, format = (v) => String(Math.round(v)) }: { series: Series[]; labels: string[]; height?: number; format?: (v: number) => string }) {
+  const id = useId();
+  const ref = useRef<SVGSVGElement>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const W = 800;
+  const H = height;
+  const pad = { t: 10, b: 22, l: 0, r: 0 };
+  const len = labels.length;
+  const stacked = useMemo(() => {
+    const acc = new Array(len).fill(0);
+    return series.map((s) => {
+      const lo = [...acc];
+      s.values.forEach((v, i) => (acc[i] += v));
+      return { ...s, lo, hi: [...acc] };
+    });
+  }, [series, len]);
+  const max = Math.max(1, ...(stacked.at(-1)?.hi ?? [1]));
+  const x = (i: number) => pad.l + (i / Math.max(1, len - 1)) * (W - pad.l - pad.r);
+  const y = (v: number) => pad.t + (1 - v / max) * (H - pad.t - pad.b);
+
+  return (
+    <div className="relative">
+      <svg
+        ref={ref}
+        viewBox={`0 0 ${W} ${H}`}
+        className="h-auto w-full overflow-visible"
+        preserveAspectRatio="none"
+        onPointerMove={(e) => {
+          const r = ref.current!.getBoundingClientRect();
+          setHover(Math.max(0, Math.min(len - 1, Math.round(((e.clientX - r.left) / r.width) * (len - 1)))));
+        }}
+        onPointerLeave={() => setHover(null)}
+        role="img"
+        aria-label={`Chart of ${series.map((s) => s.label).join(", ")}`}
+      >
+        <defs>
+          {stacked.map((s) => (
+            <linearGradient key={s.key} id={`${id}-${s.key}`} x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0" stopColor={s.color} stopOpacity="0.38" />
+              <stop offset="1" stopColor={s.color} stopOpacity="0.02" />
+            </linearGradient>
+          ))}
+        </defs>
+        {[0.25, 0.5, 0.75].map((g) => (
+          <line key={g} x1={0} x2={W} y1={pad.t + g * (H - pad.t - pad.b)} y2={pad.t + g * (H - pad.t - pad.b)} stroke="var(--line)" strokeDasharray="2 4" />
+        ))}
+        {stacked.map((s) => {
+          const top = s.hi.map((v, i) => [x(i), y(v)] as [number, number]);
+          const bot = s.lo.map((v, i) => [x(i), y(v)] as [number, number]).reverse();
+          const line = monotone(top);
+          const area = `${line}L${bot.map((p) => p.join(",")).join("L")}Z`;
+          return (
+            <g key={s.key}>
+              <motion.path d={area} fill={`url(#${id}-${s.key})`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.8 }} />
+              <motion.path d={line} fill="none" stroke={s.color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1] }} />
+            </g>
+          );
+        })}
+        {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={H - pad.b} stroke="var(--fg-3)" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
+        {labels.map((l, i) =>
+          i % Math.ceil(len / 6) === 0 ? (
+            <text key={i} x={x(i)} y={H - 4} fontSize={10} fill="var(--fg-3)" textAnchor={i === 0 ? "start" : "middle"} className="font-mono">
+              {l}
+            </text>
+          ) : null,
+        )}
+      </svg>
+      {hover !== null && (
+        <div className="glass glass-strong pointer-events-none absolute top-1 z-10 min-w-36 px-3 py-2 text-[12px]" style={{ left: `clamp(0px, calc(${(hover / Math.max(1, len - 1)) * 100}% - 72px), calc(100% - 150px))` }}>
+          <p className="mb-1 font-mono text-[11px] text-fg-3">{labels[hover]}</p>
+          {series.map((s) => (
+            <p key={s.key} className="flex items-center justify-between gap-4">
+              <span className="flex items-center gap-1.5 text-fg-2">
+                <span className="size-1.5 rounded-full" style={{ background: s.color }} />
+                {s.label}
+              </span>
+              <span className="tabular text-fg">{format(s.values[hover] ?? 0)}</span>
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Legend({ items }: { items: { label: ReactNode; color: string; dashed?: boolean }[] }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      {items.map((it, i) => (
+        <span key={i} className="flex items-center gap-1.5 text-[11.5px] text-fg-3">
+          <span className="h-[3px] w-3 rounded-full" style={{ background: it.dashed ? `repeating-linear-gradient(90deg, ${it.color} 0 3px, transparent 3px 5px)` : it.color }} />
+          {it.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function Spark({ values, color = "var(--data-veyl)", width = 96, height = 26 }: { values: number[]; color?: string; width?: number; height?: number }) {
+  const max = Math.max(1, ...values);
+  const pts = values.map((v, i) => [(i / Math.max(1, values.length - 1)) * width, height - 2 - (v / max) * (height - 4)] as [number, number]);
+  return (
+    <svg width={width} height={height} aria-hidden>
+      <path d={monotone(pts)} fill="none" stroke={color} strokeWidth={1.4} />
+    </svg>
+  );
+}
+
+/* ---------------------------------------------------------------- *
+ * Protection Delta flow: what the firewall stopped vs what Veyl found.
+ * ---------------------------------------------------------------- */
+export interface Flow {
+  key: string;
+  label: string;
+  sub: string;
+  value: number;
+  color: string;
+  emphasis?: boolean;
+}
+
+export function DeltaFlow({ total, totalLabel, flows, height = 300 }: { total: number; totalLabel: string; flows: Flow[]; height?: number }) {
+  const id = useId();
+  const reduce = useReducedMotion();
+  const W = 760;
+  const H = height;
+  const top = 8;
+  const bottom = 30; // room for the last label's subline
+  const gap = 22;
+  const nodeW = 6;
+  const leftX = 112; // left column holds the total, outside the ribbons
+  const rightX = W - 270;
+  const sum = Math.max(1, flows.reduce((a, f) => a + f.value, 0));
+  const visible = flows.filter((f) => f.value > 0);
+  const inner = H - top - bottom;
+  const usable = inner - gap * (visible.length - 1);
+  // The source node is compressed so ribbons visibly fan out to their outcomes.
+  const srcH = inner * 0.46;
+  const srcTop = top + (inner - srcH) / 2;
+  const bands: (Flow & { l0: number; l1: number; r0: number; r1: number })[] = [];
+  for (const f of visible) {
+    const prev = bands.at(-1);
+    const l0 = prev ? prev.l1 : srcTop;
+    const r0 = prev ? prev.r1 + gap : top;
+    bands.push({ ...f, l0, l1: l0 + (f.value / sum) * srcH, r0, r1: r0 + Math.max(6, (f.value / sum) * usable) });
+  }
+  const mid = (leftX + nodeW + rightX) / 2;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`${totalLabel}: ${flows.map((f) => `${f.label} ${f.value}`).join(", ")}`}>
+      <defs>
+        {bands.map((b) => (
+          <linearGradient key={b.key} id={`${id}-${b.key}`} x1="0" x2="1">
+            <stop offset="0" stopColor="var(--fg-3)" stopOpacity="0.12" />
+            <stop offset="1" stopColor={b.color} stopOpacity={b.emphasis ? 0.6 : 0.3} />
+          </linearGradient>
+        ))}
+        <clipPath id={`${id}-clip`}>
+          <motion.rect x={0} y={0} height={H} initial={{ width: reduce ? W : 0 }} animate={{ width: W }} transition={{ duration: 1.4, ease: [0.22, 1, 0.36, 1] }} />
+        </clipPath>
+        <filter id={`${id}-glow`} x="-20%" y="-50%" width="140%" height="200%">
+          <feGaussianBlur stdDeviation="8" />
+        </filter>
+      </defs>
+      <text x={0} y={srcTop + srcH / 2 - 6} fontSize={30} fontWeight={600} fill="var(--fg)" className="tabular" letterSpacing="-0.04em">{total}</text>
+      <text x={0} y={srcTop + srcH / 2 + 14} fontSize={11.5} fill="var(--fg-3)">{totalLabel}</text>
+      <rect x={leftX} y={srcTop} width={nodeW} height={srcH} rx={3} fill="var(--fg-2)" opacity={0.6} />
+      <g clipPath={`url(#${id}-clip)`}>
+        {bands.map((b) => {
+          const d = `M${leftX + nodeW},${b.l0} C${mid},${b.l0} ${mid},${b.r0} ${rightX},${b.r0} L${rightX},${b.r1} C${mid},${b.r1} ${mid},${b.l1} ${leftX + nodeW},${b.l1} Z`;
+          return (
+            <g key={b.key}>
+              {b.emphasis && <path d={d} fill={b.color} opacity={0.22} filter={`url(#${id}-glow)`} />}
+              <path d={d} fill={`url(#${id}-${b.key})`} />
+              <rect x={rightX} y={b.r0} width={nodeW} height={b.r1 - b.r0} rx={3} fill={b.color} />
+            </g>
+          );
+        })}
+      </g>
+      {bands.map((b, i) => {
+        const cy = Math.max(b.r0 + 12, (b.r0 + b.r1) / 2);
+        return (
+          <motion.g key={b.key} initial={reduce ? false : { opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.6 + i * 0.12, type: "spring", stiffness: 200, damping: 24 }}>
+            <text x={rightX + 20} y={cy - 2} fontSize={20} fontWeight={600} fill={b.emphasis ? "var(--fg)" : "var(--fg-2)"} className="tabular" letterSpacing="-0.03em">{b.value}</text>
+            <text x={rightX + 20 + String(b.value).length * 12 + 8} y={cy - 3} fontSize={12.5} fill="var(--fg)" fontWeight={500}>{b.label}</text>
+            <text x={rightX + 20} y={cy + 14} fontSize={11.5} fill="var(--fg-3)">{b.sub}</text>
+          </motion.g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/* ---------------------------------------------------------------- *
+ * Confidence dial with the engine's real thresholds (15 / 35 / 60).
+ * ---------------------------------------------------------------- */
+export function ConfidenceDial({ score, label, size = 168 }: { score: number; label: string; size?: number }) {
+  const r = 64;
+  const c = Math.PI * r;
+  const pct = Math.min(100, Math.max(0, score)) / 100;
+  const tick = (v: number) => {
+    const a = Math.PI * (1 - v / 100);
+    return { x1: 80 + Math.cos(a) * 54, y1: 80 - Math.sin(a) * 54, x2: 80 + Math.cos(a) * 74, y2: 80 - Math.sin(a) * 74 };
+  };
+  const color = score >= 60 ? "var(--data-high)" : score >= 35 ? "var(--data-veyl)" : "var(--fg-3)";
+  return (
+    <svg viewBox="0 0 160 96" width={size} height={size * 0.6} role="img" aria-label={`Risk score ${Math.round(score)} of 100, ${label}`}>
+      <path d="M16 80 A64 64 0 0 1 144 80" fill="none" stroke="var(--line-2)" strokeWidth={7} strokeLinecap="round" />
+      <motion.path
+        d="M16 80 A64 64 0 0 1 144 80"
+        fill="none"
+        stroke={color}
+        strokeWidth={7}
+        strokeLinecap="round"
+        strokeDasharray={c}
+        animate={{ strokeDashoffset: c * (1 - pct) }}
+        initial={{ strokeDashoffset: c }}
+        transition={{ type: "spring", stiffness: 60, damping: 18 }}
+      />
+      {[15, 35, 60].map((v) => (
+        <line key={v} {...tick(v)} stroke="var(--bg)" strokeWidth={2} />
+      ))}
+      <text x={80} y={70} textAnchor="middle" fontSize={26} fontWeight={600} fill="var(--fg)" className="tabular" letterSpacing="-0.04em">
+        {Math.round(score)}
+      </text>
+      <text x={80} y={90} textAnchor="middle" fontSize={10.5} fill="var(--fg-3)" style={{ textTransform: "uppercase", letterSpacing: "0.12em" }}>
+        {label}
+      </text>
+    </svg>
+  );
+}
+
+/* ---------------------------------------------------------------- *
+ * Constellation: one source, seven probe families.
+ * ---------------------------------------------------------------- */
+const ORDER = ["secrets", "traversal_injection", "source_disclosure", "admin_probe", "scanner_tooling", "auth_failure", "not_found"];
+
+export function Constellation({ counts, active, size = 260, label }: { counts: Record<string, number>; active?: Set<string>; size?: number; label?: string }) {
+  const reduce = useReducedMotion();
+  const cx = 130;
+  const cy = 130;
+  const R = 92;
+  const max = Math.max(1, ...Object.values(counts));
+  return (
+    <svg viewBox="0 0 260 260" width={size} height={size} role="img" aria-label={`Families probed: ${Object.entries(counts).filter(([, v]) => v > 0).map(([k, v]) => `${fam(k)} ${v}`).join(", ") || "none"}`}>
+      <circle cx={cx} cy={cy} r={R} fill="none" stroke="var(--line)" strokeDasharray="2 5" />
+      <circle cx={cx} cy={cy} r={R * 0.55} fill="none" stroke="var(--line)" />
+      {ORDER.map((f, i) => {
+        const a = (i / ORDER.length) * Math.PI * 2 - Math.PI / 2;
+        const x = cx + Math.cos(a) * R;
+        const y = cy + Math.sin(a) * R;
+        const v = counts[f] ?? 0;
+        const on = v > 0 && (!active || active.has(f));
+        const rr = 4 + (on ? Math.sqrt(v / max) * 10 : 0);
+        const hot = on && (f === "secrets" || f === "traversal_injection");
+        return (
+          <g key={f}>
+            <motion.line
+              x1={cx}
+              y1={cy}
+              x2={x}
+              y2={y}
+              stroke={hot ? "var(--data-high)" : "var(--data-veyl)"}
+              strokeWidth={on ? 1.2 : 0.6}
+              initial={false}
+              animate={{ opacity: on ? 0.7 : 0.12, pathLength: on ? 1 : 0.3 }}
+              transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 120, damping: 20 }}
+            />
+            <motion.circle
+              cx={x}
+              cy={y}
+              initial={false}
+              animate={{ r: rr, opacity: on ? 1 : 0.35 }}
+              transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 200, damping: 16 }}
+              fill={on ? (hot ? "var(--data-high)" : "var(--data-veyl)") : "var(--line-2)"}
+            />
+            <text x={x} y={y + (y > cy ? rr + 14 : -rr - 7)} textAnchor="middle" fontSize={10} fill={on ? "var(--fg-2)" : "var(--fg-3)"}>
+              {fam(f)}
+            </text>
+          </g>
+        );
+      })}
+      <circle cx={cx} cy={cy} r={16} fill="var(--bg)" stroke="var(--fg-3)" strokeOpacity={0.5} />
+      <circle cx={cx} cy={cy} r={3} fill="var(--fg)" />
+      {label && (
+        <text x={cx} y={cy + 32} textAnchor="middle" fontSize={10} className="font-mono" fill="var(--fg-3)">
+          {label}
+        </text>
+      )}
+    </svg>
+  );
+}
+
+export function Bar({ value, max, color = "var(--data-veyl)" }: { value: number; max: number; color?: string }) {
+  return (
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-line">
+      <motion.div className="h-full rounded-full" style={{ background: color }} initial={{ width: 0 }} animate={{ width: `${(value / Math.max(1, max)) * 100}%` }} transition={{ type: "spring", stiffness: 80, damping: 20 }} />
+    </div>
+  );
+}

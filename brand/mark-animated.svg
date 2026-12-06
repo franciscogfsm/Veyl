@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <style>
+    .i{animation:drop .7s cubic-bezier(.22,1,.36,1) both}
+    .o{animation:pop .8s .25s cubic-bezier(.22,1,.36,1) both;transform-origin:24px 20px}
+    .s{animation:sheen 1.2s .8s cubic-bezier(.22,1,.36,1) both}
+    @keyframes drop{from{opacity:0;transform:translateY(-10px)}}
+    @keyframes pop{from{opacity:0;transform:scale(.86)}}
+    @keyframes sheen{from{transform:translateX(-30px)}to{transform:translateX(60px)}}
+    @media (prefers-reduced-motion:reduce){.i,.o,.s{animation:none}}
+  </style>
+  <defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><clipPath id="c"><path d="M5 9 L24 40 L43 9 H33 L24 25 L15 9 Z"/></clipPath></defs>
+  <path class="o" d="M5 9 L24 40 L43 9 H33 L24 25 L15 9 Z" fill="#c6e8f4"/><path class="i" d="M15 9 L24 25 L33 9 L24 15 Z" fill="#6193aa"/>
+  <g clip-path="url(#c)"><rect class="s" x="-30" width="24" height="48" fill="url(#g)"/></g>
+</svg>

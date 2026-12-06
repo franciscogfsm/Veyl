@@ -32,9 +32,10 @@ type Log struct {
 	last    string
 	seq     int64
 	sink    Sink
+	Now     func() time.Time
 }
 
-func New(max int, sink Sink) *Log { return &Log{max: max, sink: sink} }
+func New(max int, sink Sink) *Log { return &Log{max: max, sink: sink, Now: time.Now} }
 
 func hashOf(e Entry) string {
 	e.Hash = ""
@@ -47,7 +48,7 @@ func (l *Log) Append(tenant, project, actor, action string, detail map[string]st
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.seq++
-	e := Entry{Seq: l.seq, At: time.Now().UTC(), TenantID: tenant, ProjectID: project, Actor: actor, Action: action, Detail: detail, Prev: l.last}
+	e := Entry{Seq: l.seq, At: l.Now().UTC(), TenantID: tenant, ProjectID: project, Actor: actor, Action: action, Detail: detail, Prev: l.last}
 	e.Hash = hashOf(e)
 	l.last = e.Hash
 	l.entries = append(l.entries, e)

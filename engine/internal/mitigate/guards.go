@@ -3,11 +3,12 @@ package mitigate
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 
-	"github.com/veyl-dev/veyl/engine/internal/sensor"
-	"github.com/veyl-dev/veyl/engine/internal/vercel"
+	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
+	"github.com/franciscogfsm/Veyl/engine/internal/vercel"
 )
 
 // PromoteGuard turns a promotable sensor family into a native guard rule. It always
@@ -34,13 +35,13 @@ func (m *Manager) PromoteGuard(ctx context.Context, projectID, family, duration,
 		m.mu.Unlock()
 		return vercel.Rule{}, ErrKilled
 	}
-	fw, pid, tenant, limit := p.fw, p.providerID, p.tenant, p.policy.RuleLimit
+	fw, pid, tenant, limit, allow := p.fw, p.providerID, p.tenant, p.policy.RuleLimit, prefixStrings(p.policy.Allowlist)
 	m.mu.Unlock()
 	cfg, err := fw.GetConfig(ctx, pid)
 	if err != nil {
 		return vercel.Rule{}, err
 	}
-	want := sensor.GuardRule(f, duration, true)
+	want := sensor.GuardRule(f, duration, true, allow)
 	for _, r := range cfg.Rules {
 		if r.Name == want.Name {
 			if err := fw.Patch(ctx, pid, vercel.PatchOp{Action: "rules.update", ID: r.ID, Value: want}); err != nil {
@@ -106,6 +107,39 @@ func (m *Manager) forRules(ctx context.Context, projectID, actor, action string,
 		}
 	}
 	return nil
+}
+
+// resyncGuardAllowlist rewrites every guard so it excludes the current allowlist.
+func (m *Manager) resyncGuardAllowlist(ctx context.Context, projectID, actor string) error {
+	m.mu.Lock()
+	p := m.projects[projectID]
+	if p == nil || !p.canWrite {
+		m.mu.Unlock()
+		return nil
+	}
+	allow := prefixStrings(p.policy.Allowlist)
+	m.mu.Unlock()
+	return m.forRules(ctx, projectID, actor, "guard.allowlist_synced", func(r vercel.Rule) *vercel.PatchOp {
+		fam, ok := strings.CutPrefix(r.Name, sensor.GuardPrefix)
+		f, known := sensor.Get(fam)
+		if !ok || !known || r.Action.Mitigate == nil || r.Action.Mitigate.ActionDuration == nil {
+			return nil
+		}
+		want := sensor.GuardRule(f, *r.Action.Mitigate.ActionDuration, r.Active, allow)
+		return &vercel.PatchOp{Action: "rules.update", ID: r.ID, Value: want}
+	})
+}
+
+func prefixStrings(ps []netip.Prefix) []string {
+	out := make([]string, 0, len(ps))
+	for _, p := range ps {
+		if p.IsSingleIP() {
+			out = append(out, p.Addr().String())
+		} else {
+			out = append(out, p.String())
+		}
+	}
+	return out
 }
 
 // Guards lists guard families and their persistent-action duration from a config.

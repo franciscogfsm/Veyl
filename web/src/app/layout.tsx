@@ -13,10 +13,10 @@ export const metadata: Metadata = {
   metadataBase: new URL(site),
   title: { default: "Veyl — Invisible by design.", template: "%s · Veyl" },
   description:
-    "Veyl enhances your existing firewall with behavioural security intelligence, without adding another component to your request path.",
+    "Open-source behavioural security for Vercel. Veyl enhances your existing firewall without adding another component to your request path.",
   openGraph: {
     title: "Veyl — Invisible by design.",
-    description: "Stop autonomous threats. Without touching your application.",
+    description: "Open source. Stop autonomous threats without touching your application.",
     type: "website",
   },
   twitter: { card: "summary_large_image" },
@@ -30,7 +30,7 @@ export const viewport: Viewport = {
 };
 
 // Applies the stored theme before paint. Dark is the default for a security console.
-const themeScript = `try{var t=localStorage.getItem("veyl-theme");if(!t)t="dark";document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme="dark"}`;
+const themeScript = `try{var q=new URLSearchParams(location.search).get("theme");var t=q==="light"||q==="dark"?q:localStorage.getItem("veyl-theme");if(!t)t="dark";document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme="dark"}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

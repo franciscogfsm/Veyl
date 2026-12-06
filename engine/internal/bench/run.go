@@ -11,13 +11,13 @@ import (
 	"sort"
 	"time"
 
-	"github.com/veyl-dev/veyl/engine/internal/audit"
-	"github.com/veyl-dev/veyl/engine/internal/delta"
-	"github.com/veyl-dev/veyl/engine/internal/engine"
-	"github.com/veyl-dev/veyl/engine/internal/model"
-	"github.com/veyl-dev/veyl/engine/internal/sim"
-	"github.com/veyl-dev/veyl/engine/internal/store"
-	"github.com/veyl-dev/veyl/engine/internal/vercel"
+	"github.com/franciscogfsm/Veyl/engine/internal/audit"
+	"github.com/franciscogfsm/Veyl/engine/internal/delta"
+	"github.com/franciscogfsm/Veyl/engine/internal/engine"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/sim"
+	"github.com/franciscogfsm/Veyl/engine/internal/store"
+	"github.com/franciscogfsm/Veyl/engine/internal/vercel"
 )
 
 type Config struct {
@@ -40,15 +40,15 @@ func DefaultConfig() Config {
 
 // ActorResult scores one synthetic actor.
 type ActorResult struct {
-	IP             string        `json:"ip"`
-	Kind           string        `json:"kind"`
-	ShouldMitigate bool          `json:"shouldMitigate"`
-	Authorized     bool          `json:"authorized"`
-	Total          int64         `json:"total"`
-	Allowed        int64         `json:"allowed"`
-	DeniedSystem   int64         `json:"deniedSystem"`
-	DeniedCustomer int64         `json:"deniedCustomer"`
-	DeniedVeyl     int64         `json:"deniedVeyl"`
+	IP             string `json:"ip"`
+	Kind           string `json:"kind"`
+	ShouldMitigate bool   `json:"shouldMitigate"`
+	Authorized     bool   `json:"authorized"`
+	Total          int64  `json:"total"`
+	Allowed        int64  `json:"allowed"`
+	DeniedSystem   int64  `json:"deniedSystem"`
+	DeniedCustomer int64  `json:"deniedCustomer"`
+	DeniedVeyl     int64  `json:"deniedVeyl"`
 	// Vercel alone: did the native firewall stop all malicious activity after its first block?
 	VercelCaught   bool          `json:"vercelCaught"`
 	VercelFull     bool          `json:"vercelFull"`
@@ -60,32 +60,32 @@ type ActorResult struct {
 }
 
 type Result struct {
-	Config     Config                `json:"-"`
-	Start      time.Time             `json:"start"`
-	Actors     []ActorResult         `json:"actors"`
-	Incidents  []model.Incident      `json:"incidents"`
-	Delta      delta.Report          `json:"delta"`
-	APICalls   map[string]int        `json:"apiCalls"`
-	RulesUsed  int                   `json:"rulesUsed"`
-	RuleLimit  int                   `json:"ruleLimit"`
-	Health     engine.Health         `json:"health"`
-	Mitigations []model.Mitigation   `json:"mitigations"`
-	Audit      int                   `json:"auditEntries"`
-	Snapshots  []Snapshot            `json:"snapshots"` // per-minute series for the demo
+	Config      Config             `json:"-"`
+	Start       time.Time          `json:"start"`
+	Actors      []ActorResult      `json:"actors"`
+	Incidents   []model.Incident   `json:"incidents"`
+	Delta       delta.Report       `json:"delta"`
+	APICalls    map[string]int     `json:"apiCalls"`
+	RulesUsed   int                `json:"rulesUsed"`
+	RuleLimit   int                `json:"ruleLimit"`
+	Health      engine.Health      `json:"health"`
+	Mitigations []model.Mitigation `json:"mitigations"`
+	Audit       int                `json:"auditEntries"`
+	Snapshots   []Snapshot         `json:"snapshots"` // per-minute series for the demo
 	// Outage behaviour: IP-minutes during which an expired Veyl mitigation was still
 	// enforced at the provider because Veyl was not running to remove it.
-	StaleIPMinutes int `json:"staleIpMinutes"`
+	StaleIPMinutes int                 `json:"staleIpMinutes"`
 	Feed           []model.Observation `json:"feed"` // normalized observations in arrival order
 	AuditLog       []audit.Entry       `json:"audit"`
 }
 
 // Snapshot is a per-minute aggregate used by the demo's live view.
 type Snapshot struct {
-	Minute   int            `json:"minute"`
-	At       time.Time      `json:"at"`
+	Minute   int              `json:"minute"`
+	At       time.Time        `json:"at"`
 	Outcomes map[string]int64 `json:"outcomes"` // provider-visible outcomes this minute
-	Open     int            `json:"openIncidents"`
-	High     int            `json:"high"`
+	Open     int              `json:"openIncidents"`
+	High     int              `json:"high"`
 }
 
 const ProjectID = "prj_demo"
@@ -126,6 +126,7 @@ func Run(ctx context.Context, cfg Config) (*Result, *engine.Engine, error) {
 	feedCh, unsub := eng.Subscribe("tnt_demo")
 	defer unsub()
 	var feed []model.Observation
+	minuteOutcomes := map[string]int64{}
 	firstHigh := map[string]time.Time{}
 	var snaps []Snapshot
 	stale := 0
@@ -141,6 +142,7 @@ func Run(ctx context.Context, cfg Config) (*Result, *engine.Engine, error) {
 				case ev := <-feedCh:
 					if ev.Obs != nil {
 						feed = append(feed, *ev.Obs)
+						minuteOutcomes[string(ev.Obs.Kind)+":"+string(ev.Obs.Outcome)] += ev.Obs.Count
 					}
 				default:
 					break drain
@@ -155,7 +157,8 @@ func Run(ctx context.Context, cfg Config) (*Result, *engine.Engine, error) {
 			}
 			eng.Mit.Reconcile(ctx)
 		}
-		snap := Snapshot{Minute: m, At: srv.Clock(), Outcomes: map[string]int64{}}
+		snap := Snapshot{Minute: m, At: srv.Clock(), Outcomes: minuteOutcomes}
+		minuteOutcomes = map[string]int64{}
 		for _, inc := range eng.Detect.Incidents(ProjectID) {
 			if inc.Recommend {
 				if _, ok := firstHigh[inc.Source]; !ok {
@@ -210,14 +213,14 @@ func Run(ctx context.Context, cfg Config) (*Result, *engine.Engine, error) {
 
 // Score computes precision/recall of mitigation recommendations against ground truth.
 type Score struct {
-	TP, FP, FN, TN         int
-	Precision, Recall      float64
-	VercelAloneFull        int // malicious actors fully stopped by the native firewall
-	VercelPlusVeyl         int // fully stopped by Vercel OR flagged by Veyl
-	Positives              int
-	AdditionalByVeyl       int // positives Vercel did not fully stop but Veyl flagged
-	FalsePositiveKinds     []string
-	MissedKinds            []string
+	TP, FP, FN, TN     int
+	Precision, Recall  float64
+	VercelAloneFull    int // malicious actors fully stopped by the native firewall
+	VercelPlusVeyl     int // fully stopped by Vercel OR flagged by Veyl
+	Positives          int
+	AdditionalByVeyl   int // positives Vercel did not fully stop but Veyl flagged
+	FalsePositiveKinds []string
+	MissedKinds        []string
 }
 
 func ScoreOf(r *Result) Score {

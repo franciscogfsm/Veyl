@@ -23,10 +23,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/veyl-dev/veyl/engine/internal/audit"
-	"github.com/veyl-dev/veyl/engine/internal/model"
-	"github.com/veyl-dev/veyl/engine/internal/sensor"
-	"github.com/veyl-dev/veyl/engine/internal/vercel"
+	"github.com/franciscogfsm/Veyl/engine/internal/audit"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
+	"github.com/franciscogfsm/Veyl/engine/internal/vercel"
 )
 
 type Firewall interface {
@@ -35,13 +35,13 @@ type Firewall interface {
 }
 
 type Policy struct {
-	Mode         model.Mode
-	TTL          time.Duration
-	MaxIPs       int // capacity of the single enforcement rule (hard max 25*75)
-	MaxPerHour   int // circuit breaker
-	RuleLimit    int // plan custom-rule limit
-	Allowlist    []netip.Prefix
-	Killed       bool
+	Mode       model.Mode
+	TTL        time.Duration
+	MaxIPs     int // capacity of the single enforcement rule (hard max 25*75)
+	MaxPerHour int // circuit breaker
+	RuleLimit  int // plan custom-rule limit
+	Allowlist  []netip.Prefix
+	Killed     bool
 }
 
 func DefaultPolicy() Policy {
@@ -126,7 +126,7 @@ func (m *Manager) SetMode(projectID string, mode model.Mode, actor string) error
 	return nil
 }
 
-func (m *Manager) SetAllowlist(projectID string, prefixes []netip.Prefix, actor string) error {
+func (m *Manager) SetAllowlist(ctx context.Context, projectID string, prefixes []netip.Prefix, actor string) error {
 	m.mu.Lock()
 	p := m.projects[projectID]
 	if p == nil {
@@ -141,7 +141,7 @@ func (m *Manager) SetAllowlist(projectID string, prefixes []netip.Prefix, actor 
 		s = append(s, x.String())
 	}
 	m.log(tenant, projectID, actor, "allowlist.updated", map[string]string{"entries": strings.Join(s, ",")})
-	return nil
+	return m.resyncGuardAllowlist(ctx, projectID, actor)
 }
 
 // Allowed reports whether ip is allowlisted for the project.

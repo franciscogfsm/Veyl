@@ -9,7 +9,7 @@ const INNER = "M15 9 L24 25 L33 9 L24 15 Z";
 type Variant = "color" | "mono" | "ink";
 
 const fills: Record<Variant, [string, string]> = {
-  color: ["#c6e8f4", "#6193aa"],
+  color: ["var(--mark-outer, #c6e8f4)", "#6193aa"], // midnight on light surfaces, ice on dark
   mono: ["currentColor", "currentColor"],
   ink: ["#0b1017", "#6193aa"],
 };
@@ -41,7 +41,7 @@ export function AnimatedMark({ size = 64, delay = 0 }: { size?: number; delay?: 
       </defs>
       <motion.path
         d={OUTER}
-        fill="#c6e8f4"
+        fill="var(--mark-outer, #c6e8f4)"
         initial={reduce ? false : { opacity: 0, scale: 0.86, y: -2 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ delay: delay + 0.25, type: "spring", stiffness: 180, damping: 18 }}

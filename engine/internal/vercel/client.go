@@ -72,7 +72,9 @@ type APIError struct {
 	Msg    string
 }
 
-func (e *APIError) Error() string { return fmt.Sprintf("vercel api %d %s: %s", e.Status, e.Code, e.Msg) }
+func (e *APIError) Error() string {
+	return fmt.Sprintf("vercel api %d %s: %s", e.Status, e.Code, e.Msg)
+}
 
 func IsStatus(err error, status int) bool {
 	var ae *APIError
@@ -101,7 +103,7 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, body
 		}
 		req.Header.Set("Authorization", "Bearer "+tok)
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("User-Agent", "veyl-engine/0.1 (+https://github.com/veyl-dev/veyl)")
+		req.Header.Set("User-Agent", "veyl-engine/0.1 (+https://github.com/franciscogfsm/Veyl)")
 		c.calls.Add(1)
 		resp, err := c.HTTP.Do(req)
 		if err != nil {
@@ -194,16 +196,16 @@ func truncate(s string, n int) string {
 
 // ActionRow mirrors one item of GET /v1/security/firewall/events.
 type ActionRow struct {
-	Action     string `json:"action"`
-	ActionType string `json:"action_type"`
+	Action     string  `json:"action"`
+	ActionType string  `json:"action_type"`
 	Count      FlexInt `json:"count"`
-	StartTime  string `json:"startTime"`
-	EndTime    string `json:"endTime"`
-	Host       string `json:"host"`
-	IsActive   bool   `json:"isActive"`
-	PublicIP   string `json:"public_ip"`
-	RuleID     string `json:"ruleId"`
-	RuleName   string `json:"ruleName"`
+	StartTime  string  `json:"startTime"`
+	EndTime    string  `json:"endTime"`
+	Host       string  `json:"host"`
+	IsActive   bool    `json:"isActive"`
+	PublicIP   string  `json:"public_ip"`
+	RuleID     string  `json:"ruleId"`
+	RuleName   string  `json:"ruleName"`
 }
 
 type eventsPage struct {

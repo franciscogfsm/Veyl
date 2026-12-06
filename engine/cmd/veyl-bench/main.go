@@ -14,31 +14,31 @@ import (
 	"strings"
 	"time"
 
-	"github.com/veyl-dev/veyl/engine/internal/bench"
-	"github.com/veyl-dev/veyl/engine/internal/model"
-	"github.com/veyl-dev/veyl/engine/internal/sim"
+	"github.com/franciscogfsm/Veyl/engine/internal/bench"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/sim"
 )
 
 type scenarioRow struct {
-	Name          string         `json:"name"`
-	Seeds         int            `json:"seeds"`
-	Positives     int            `json:"positives"`
-	VercelAlone   int            `json:"vercelAloneFullyStopped"`
-	VercelVeyl    int            `json:"vercelPlusVeyl"`
-	Additional    int            `json:"additionalByVeyl"`
-	TP, FP, FN    int            `json:"-"`
-	Precision     float64        `json:"precision"`
-	Recall        float64        `json:"recall"`
-	FPKinds       []string       `json:"falsePositiveKinds"`
-	Missed        []string       `json:"missedKinds"`
-	AgentTTD      []float64      `json:"agentTimeToDetectMin"`
-	AgentTTM      []float64      `json:"agentTimeToMitigateMin"`
-	AgentAllowed  []int64        `json:"agentAllowedRequests"`
-	APIPerHour    float64        `json:"apiCallsPerProjectHour"`
-	RulesUsed     int            `json:"rulesUsed"`
-	RuleLimit     int            `json:"ruleLimit"`
-	StaleIPMin    int            `json:"staleIpMinutes"`
-	BenignBlocked int64          `json:"benignRequestsBlockedByVeyl"`
+	Name          string    `json:"name"`
+	Seeds         int       `json:"seeds"`
+	Positives     int       `json:"positives"`
+	VercelAlone   int       `json:"vercelAloneFullyStopped"`
+	VercelVeyl    int       `json:"vercelPlusVeyl"`
+	Additional    int       `json:"additionalByVeyl"`
+	TP, FP, FN    int       `json:"-"`
+	Precision     float64   `json:"precision"`
+	Recall        float64   `json:"recall"`
+	FPKinds       []string  `json:"falsePositiveKinds"`
+	Missed        []string  `json:"missedKinds"`
+	AgentTTD      []float64 `json:"agentTimeToDetectMin"`
+	AgentTTM      []float64 `json:"agentTimeToMitigateMin"`
+	AgentAllowed  []int64   `json:"agentAllowedRequests"`
+	APIPerHour    float64   `json:"apiCallsPerProjectHour"`
+	RulesUsed     int       `json:"rulesUsed"`
+	RuleLimit     int       `json:"ruleLimit"`
+	StaleIPMin    int       `json:"staleIpMinutes"`
+	BenignBlocked int64     `json:"benignRequestsBlockedByVeyl"`
 }
 
 func main() {
@@ -164,7 +164,7 @@ func markdown(env map[string]string, rows []scenarioRow, scale []bench.ScaleResu
 	fmt.Fprintf(&b, "Generated %s · %s · %s CPUs · %s\n\n", env["date"], env["go"], env["cpus"], env["os"])
 	b.WriteString("Reproduce: `cd engine && go run ./cmd/veyl-bench`\n\n")
 	b.WriteString("## Vercel alone vs Vercel + Veyl\n\n")
-	b.WriteString("Positives are synthetic actors that should be mitigated (malicious and not customer-authorized). *Vercel alone* counts positives the modeled native firewall stopped completely. *+ Veyl* adds positives Veyl recommended for mitigation. Precision and recall score Veyl's recommendations against the actors Vercel did **not** fully stop.\n\n")
+	b.WriteString("Positives are synthetic actors that should be mitigated (malicious and not customer-authorized). *Vercel alone* counts positives the modeled native firewall stopped completely. *+ Veyl* adds positives Veyl recommended for mitigation or actually blocked (IP rule or guard). Precision and recall score those actions against the actors Vercel did **not** fully stop.\n\n")
 	b.WriteString("| Scenario | Vercel alone | Vercel + Veyl | Precision | Recall | Agent time-to-detect (min, median) | Agent time-to-block (min) | Benign requests blocked | API calls / project-hour | Stale IP-minutes |\n|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, r := range rows {
 		fmt.Fprintf(&b, "| %s | %d/%d | %d/%d | %.2f | %.2f | %s | %s | %d | %.0f | %d |\n", r.Name, r.VercelAlone, r.Positives, r.VercelVeyl, r.Positives,

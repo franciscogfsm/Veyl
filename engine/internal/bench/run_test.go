@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/veyl-dev/veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
 )
 
 func TestShadowScenario(t *testing.T) {

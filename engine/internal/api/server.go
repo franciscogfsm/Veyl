@@ -20,32 +20,32 @@ import (
 	"sync"
 	"time"
 
-	"github.com/veyl-dev/veyl/engine/internal/audit"
-	"github.com/veyl-dev/veyl/engine/internal/crypto"
-	"github.com/veyl-dev/veyl/engine/internal/delta"
-	"github.com/veyl-dev/veyl/engine/internal/engine"
-	"github.com/veyl-dev/veyl/engine/internal/mitigate"
-	"github.com/veyl-dev/veyl/engine/internal/model"
-	"github.com/veyl-dev/veyl/engine/internal/oauth"
-	"github.com/veyl-dev/veyl/engine/internal/sensor"
-	"github.com/veyl-dev/veyl/engine/internal/store"
-	"github.com/veyl-dev/veyl/engine/internal/vercel"
+	"github.com/franciscogfsm/Veyl/engine/internal/audit"
+	"github.com/franciscogfsm/Veyl/engine/internal/crypto"
+	"github.com/franciscogfsm/Veyl/engine/internal/delta"
+	"github.com/franciscogfsm/Veyl/engine/internal/engine"
+	"github.com/franciscogfsm/Veyl/engine/internal/mitigate"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/oauth"
+	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
+	"github.com/franciscogfsm/Veyl/engine/internal/store"
+	"github.com/franciscogfsm/Veyl/engine/internal/vercel"
 )
 
 type Server struct {
-	Eng        *engine.Engine
-	Store      store.Store
-	Keys       *crypto.Keyring
-	OAuth      *oauth.Flow
-	JWT        *Verifier
-	AdminToken string // self-host: static bearer token mapped to AdminTenant
+	Eng         *engine.Engine
+	Store       store.Store
+	Keys        *crypto.Keyring
+	OAuth       *oauth.Flow
+	JWT         *Verifier
+	AdminToken  string // self-host: static bearer token mapped to AdminTenant
 	AdminTenant string
-	AppOrigin  string // dashboard origin for CORS and OAuth return
-	VercelAPI  string // override for sim mode
-	VercelHTTP *http.Client
-	Log        *slog.Logger
+	AppOrigin   string // dashboard origin for CORS and OAuth return
+	VercelAPI   string // override for sim mode
+	VercelHTTP  *http.Client
+	Log         *slog.Logger
 
-	memMu  sync.Mutex
+	memMu    sync.Mutex
 	memCache map[string]memEntry
 }
 
@@ -329,7 +329,11 @@ func (s *Server) setMode(w http.ResponseWriter, r *http.Request, p principal) {
 	var body struct {
 		Mode model.Mode `json:"mode"`
 	}
-	if err := decode(r, &body); err != nil || !slices.Contains([]model.Mode{model.ModeShadow, model.ModeApproval, model.ModeEnforce}, body.Mode) {
+	if err := decode(r, &body); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if !slices.Contains([]model.Mode{model.ModeShadow, model.ModeApproval, model.ModeEnforce}, body.Mode) {
 		writeErr(w, 400, "mode must be shadow, approval or enforce")
 		return
 	}
@@ -408,7 +412,7 @@ func (s *Server) setAllowlist(w http.ResponseWriter, r *http.Request, p principa
 			}
 		}
 	}
-	if err := s.Eng.Mit.SetAllowlist(rec.ID, engine.ParseAllowlist(body.Entries), p.user); err != nil {
+	if err := s.Eng.Mit.SetAllowlist(r.Context(), rec.ID, engine.ParseAllowlist(body.Entries), p.user); err != nil {
 		writeErr(w, statusFor(err), err.Error())
 		return
 	}
@@ -873,4 +877,3 @@ func truncate(s string, n int) string {
 	}
 	return s
 }
-

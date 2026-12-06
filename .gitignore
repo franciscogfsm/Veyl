@@ -1,0 +1,6 @@
+.env
+*.exe
+.tmp-*
+node_modules
+.next
+web/next-env.d.ts

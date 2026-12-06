@@ -1,0 +1,12 @@
+# Automatic HTTPS via Let's Encrypt.
+{$VEYL_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:3000
+}
+
+{$VEYL_API_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy engine:8080 {
+		flush_interval -1 # Server-Sent Events for Live Activity
+	}
+}

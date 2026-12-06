@@ -136,41 +136,41 @@ const (
 
 // Incident is a correlated, deduplicated detection for one source on one project.
 type Incident struct {
-	ID          string          `json:"id"`
-	TenantID    string          `json:"tenantId"`
-	ProjectID   string          `json:"projectId"`
-	Source      string          `json:"source"`
-	CampaignID  string          `json:"campaignId,omitempty"`
-	FirstSeen   time.Time       `json:"firstSeen"`
-	LastSeen    time.Time       `json:"lastSeen"`
-	Score       float64         `json:"score"`
-	Confidence  Confidence      `json:"confidence"`
-	Signals     []Signal        `json:"signals"`
-	Families    map[string]int64 `json:"families"`
-	Outcomes    map[Outcome]int64 `json:"outcomes"`
-	Delta       DeltaClass      `json:"delta"`
-	Summary     string          `json:"summary"`
-	Recommend   bool            `json:"recommendMitigation"`
-	RecommendWhy string         `json:"recommendWhy"`
-	Uncertainty []string        `json:"uncertainty"`
-	Coverage    Coverage        `json:"coverage"`
-	Timeline    []TimelineEntry `json:"timeline"`
-	Label       Label           `json:"label,omitempty"`
-	Shadow      *ShadowDecision `json:"shadow,omitempty"`
-	Status      string          `json:"status"` // open | closed
+	ID           string            `json:"id"`
+	TenantID     string            `json:"tenantId"`
+	ProjectID    string            `json:"projectId"`
+	Source       string            `json:"source"`
+	CampaignID   string            `json:"campaignId,omitempty"`
+	FirstSeen    time.Time         `json:"firstSeen"`
+	LastSeen     time.Time         `json:"lastSeen"`
+	Score        float64           `json:"score"`
+	Confidence   Confidence        `json:"confidence"`
+	Signals      []Signal          `json:"signals"`
+	Families     map[string]int64  `json:"families"`
+	Outcomes     map[Outcome]int64 `json:"outcomes"`
+	Delta        DeltaClass        `json:"delta"`
+	Summary      string            `json:"summary"`
+	Recommend    bool              `json:"recommendMitigation"`
+	RecommendWhy string            `json:"recommendWhy"`
+	Uncertainty  []string          `json:"uncertainty"`
+	Coverage     Coverage          `json:"coverage"`
+	Timeline     []TimelineEntry   `json:"timeline"`
+	Label        Label             `json:"label,omitempty"`
+	Shadow       *ShadowDecision   `json:"shadow,omitempty"`
+	Status       string            `json:"status"` // open | closed
 }
 
 // ShadowDecision is what Veyl would have done. Nothing in it was enforced.
 type ShadowDecision struct {
-	DecidedAt      time.Time `json:"decidedAt"`
-	Action         string    `json:"action"` // deny | challenge | none
-	Scope          string    `json:"scope"`  // e.g. "single IP, project-scoped"
-	TTL            string    `json:"ttl"`
-	Reason         string    `json:"reason"`
+	DecidedAt time.Time `json:"decidedAt"`
+	Action    string    `json:"action"` // deny | challenge | none
+	Scope     string    `json:"scope"`  // e.g. "single IP, project-scoped"
+	TTL       string    `json:"ttl"`
+	Reason    string    `json:"reason"`
 	// Sensor-matched requests the provider allowed AFTER DecidedAt. A lower bound on
 	// what a block would have stopped: unmatched requests are invisible to Veyl.
-	AllowedAfter   int64     `json:"allowedAfter"`
-	Additional     bool      `json:"additional"` // false when the provider was already mitigating
+	AllowedAfter int64 `json:"allowedAfter"`
+	Additional   bool  `json:"additional"` // false when the provider was already mitigating
 }
 
 type Mode string
@@ -199,7 +199,7 @@ type Mitigation struct {
 	ProjectID  string           `json:"projectId"`
 	IncidentID string           `json:"incidentId"`
 	Source     string           `json:"source"`
-	Action     string           `json:"action"` // deny | challenge
+	Action     string           `json:"action"`    // deny | challenge
 	Mechanism  string           `json:"mechanism"` // ip_list_rule | persistent_action
 	Status     MitigationStatus `json:"status"`
 	Reason     string           `json:"reason"`

@@ -3,21 +3,21 @@ package api
 import (
 	"net/http"
 
-	"github.com/veyl-dev/veyl/engine/internal/mitigate"
-	"github.com/veyl-dev/veyl/engine/internal/model"
-	"github.com/veyl-dev/veyl/engine/internal/sensor"
+	"github.com/franciscogfsm/Veyl/engine/internal/mitigate"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
 )
 
 // GuardEvidence is the Shadow Mode evidence for promoting a family to a native guard.
 type GuardEvidence struct {
-	Family        string `json:"family"`
-	Title         string `json:"title"`
-	Sources       int    `json:"sources"`       // sources that matched the log-only sensor
-	Corroborated  int    `json:"corroborated"`  // of those, with medium+ confidence from other evidence too
-	Legitimate    int    `json:"legitimate"`    // labelled legitimate by a reviewer
-	Active        string `json:"active"`        // current guard duration, "" if none
-	Recommend     bool   `json:"recommend"`
-	Reason        string `json:"reason"`
+	Family       string `json:"family"`
+	Title        string `json:"title"`
+	Sources      int    `json:"sources"`      // sources that matched the log-only sensor
+	Corroborated int    `json:"corroborated"` // of those, with medium+ confidence from other evidence too
+	Legitimate   int    `json:"legitimate"`   // labelled legitimate by a reviewer
+	Active       string `json:"active"`       // current guard duration, "" if none
+	Recommend    bool   `json:"recommend"`
+	Reason       string `json:"reason"`
 }
 
 func (s *Server) guards(w http.ResponseWriter, r *http.Request, p principal) {
