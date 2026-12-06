@@ -239,6 +239,27 @@ func (e *Engine) WriteClient(id string) *vercel.Client {
 	return nil
 }
 
+// SetWrite attaches a write-scoped client to a running project.
+func (e *Engine) SetWrite(id, connID string, write *vercel.Client) (store.Project, bool) {
+	e.mu.Lock()
+	r := e.proj[id]
+	if r == nil {
+		e.mu.Unlock()
+		return store.Project{}, false
+	}
+	r.write = write
+	r.mu.Lock()
+	r.rec.WriteConnectionID, r.health.CanWrite = connID, true
+	rec := r.rec
+	r.mu.Unlock()
+	e.mu.Unlock()
+	e.Mit.SetFirewall(id, clientAdapter{write})
+	if err := e.Store.PutProject(rec); err != nil {
+		e.Log.Error("persist project", "err", err)
+	}
+	return rec, true
+}
+
 func (e *Engine) UpdateRecord(id string, f func(*store.Project)) (store.Project, bool) {
 	e.mu.Lock()
 	r := e.proj[id]

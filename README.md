@@ -135,16 +135,15 @@ Open `/demo` for the public demo, or go to `/login` → *Self-hosted engine toke
 
 ### Deploy: API on a VPS, dashboard on Vercel
 
-The engine is one Go binary with an embedded SQLite database. It runs comfortably on a VM with 2 vCPU and 1 GB of RAM. Compose starts the engine plus Caddy, which handles automatic HTTPS. Point a DNS record at the VM first.
+The engine is one Go binary with an embedded SQLite database. It runs comfortably on a VM with 2 vCPU and 1 GB of RAM. Point a DNS record at the VM, open ports 80 and 443, then:
 
 ```bash
-git clone https://github.com/franciscogfsm/Veyl && cd Veyl
-cp .env.example .env                       # VEYL_API_DOMAIN, VEYL_APP_ORIGIN
-docker compose run --rm engine keygen      # paste into .env as VEYL_MASTER_KEYS
-docker compose up -d                       # https://<VEYL_API_DOMAIN>/healthz
+curl -fsSL https://raw.githubusercontent.com/franciscogfsm/Veyl/main/scripts/install.sh | sh -s -- api.example.com https://veyl-you.vercel.app
 ```
 
-Deploy `web/` to Vercel with `NEXT_PUBLIC_VEYL_API_URL=https://<VEYL_API_DOMAIN>`. Open `/login`, create your account, then set `VEYL_ALLOW_SIGNUP=false` unless you want public sign-ups. Full guide, including backups and restore: [deploy/vps.md](deploy/vps.md).
+That one command clones Veyl to `~/veyl`, installs Docker (plus a 2 GB swap file on a VM with under 2 GB of RAM and no swap), generates the encryption key, writes `.env`, starts the engine behind Caddy (automatic HTTPS) and waits until `https://api.example.com/healthz` answers. Running it again updates Veyl and keeps the existing `.env`. Prefer to read it first? Run `git clone https://github.com/franciscogfsm/Veyl && cd Veyl && ./scripts/install.sh` instead. It is the same script, about 100 lines.
+
+Then deploy the dashboard: [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ffranciscogfsm%2FVeyl&root-directory=web&env=NEXT_PUBLIC_VEYL_API_URL&envDescription=Your%20Veyl%20API%20URL%2C%20e.g.%20https%3A%2F%2Fapi.example.com). Open `/login` and create your account. Sign-up closes by itself after the first account. Full guide, including backups and restore: [deploy/vps.md](deploy/vps.md).
 
 > [!IMPORTANT]
 > Back up `VEYL_MASTER_KEYS`. Without it, stored Vercel credentials cannot be decrypted and every connection must be re-authorized.
@@ -153,10 +152,12 @@ Deploy `web/` to Vercel with `NEXT_PUBLIC_VEYL_API_URL=https://<VEYL_API_DOMAIN>
 
 ### Connect a real project
 
-1. **Connect Vercel** and authorize **Firewall: Read Only**.
+1. **Connect Vercel** and authorize **Firewall: Read Only**, or paste a [Vercel access token](https://vercel.com/account/settings/tokens). Veyl finds the team itself and asks only when the token sees several.
 2. Pick a project. Shadow Mode starts and nothing changes on your firewall.
-3. Optional: authorize **Firewall: Read and Write** separately to install the log-only sensors.
+3. Optional: one click installs the log-only sensors. It authorizes **Firewall: Read and Write** (or reuses your token) and attaches it to that project.
 4. When the evidence earns it, switch to Approval mode or promote a guard.
+
+Sign in with Vercel needs two Vercel integrations registered by the operator (`VEYL_VERCEL_*`). Without them the dashboard shows the token form directly.
 
 Disconnecting removes every `veyl:*` rule and revokes the grant.
 
@@ -166,7 +167,7 @@ Disconnecting removes every `veyl:*` rule and revokes the grant.
 |---|---|
 | `VEYL_MASTER_KEYS` | AES-256-GCM keyring for provider credentials (`id:base64[,old-id:base64]`, rotatable) |
 | `VEYL_API_DOMAIN` | Public API hostname (Caddy obtains the certificate) |
-| `VEYL_ALLOW_SIGNUP` | Open email + password registration (`true`/`false`) |
+| `VEYL_ALLOW_SIGNUP` | `first` (default in `.env.example`): registration closes after the first account; `true`: open; `false`: closed |
 | `VEYL_ADMIN_TOKEN` | Optional single-tenant admin token (≥ 24 chars) |
 | `VEYL_DB_PATH`, `VEYL_BACKUP_DIR`, `VEYL_BACKUP_EVERY`, `VEYL_BACKUP_KEEP` | SQLite location and snapshot schedule (Compose sets sensible defaults) |
 | `VEYL_VERCEL_{READ,WRITE}_CLIENT_{ID,SECRET}`, `VEYL_OAUTH_REDIRECT_URL` | Sign in with Vercel (two apps: read-only and read-write) |

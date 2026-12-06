@@ -25,7 +25,7 @@ We aim to acknowledge within 3 business days and to agree a disclosure date with
 
 - `VEYL_STORE=memory` (the simulator default) is for evaluation. State is lost on restart.
 - Only login and sign-up are rate-limited inside the engine. General API rate limiting is left to the reverse proxy.
-- There is no email verification or password reset yet, because the engine sends no email. With `VEYL_ALLOW_SIGNUP=false`, accounts can only be created while sign-up is temporarily enabled.
+- There is no email verification or password reset yet, because the engine sends no email. With `VEYL_ALLOW_SIGNUP=first` (the default), only the first account can register; with `false`, none can.
 - Incident and audit writes are batched, with up to 100 ms of buffering. A hard kill (SIGKILL or power loss) can lose that window. A normal stop drains it.
 - Open incidents are kept in memory by the detection engine. After a restart, detection starts fresh, but persisted history and mitigations are kept.
 - The `/api/v1/live` SSE endpoint accepts the session token as a query parameter, because `EventSource` cannot set headers. Neither the engine nor the default Caddy config logs URLs.

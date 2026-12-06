@@ -470,6 +470,12 @@ func (s *SQLite) LastAudit() (int64, string, error) {
 	return seq, h, err
 }
 
+func (s *SQLite) HasUsers() (bool, error) {
+	var n int
+	err := s.w.QueryRow(`SELECT EXISTS(SELECT 1 FROM users)`).Scan(&n)
+	return n == 1, err
+}
+
 func (s *SQLite) CreateUser(u User, tenantID, tenantName string) error {
 	tx, err := s.w.Begin()
 	if err != nil {

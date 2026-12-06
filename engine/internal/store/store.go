@@ -81,6 +81,7 @@ type Store interface {
 
 	// CreateUser atomically creates the user, a personal tenant and an owner membership.
 	CreateUser(u User, tenantID, tenantName string) error
+	HasUsers() (bool, error)
 	UserByEmail(email string) (User, error)
 	PutSession(Session) error
 	SessionUser(tokenHash string, now time.Time) (userID string, err error)
@@ -234,6 +235,12 @@ func (m *Memory) CreateUser(u User, tenantID, _ string) error {
 	m.users[u.Email] = u
 	m.Users[u.ID] = []string{tenantID}
 	return nil
+}
+
+func (m *Memory) HasUsers() (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.users) > 0, nil
 }
 
 func (m *Memory) UserByEmail(email string) (User, error) {

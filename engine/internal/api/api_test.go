@@ -29,8 +29,13 @@ type env struct {
 
 func post(t *testing.T, base, path, tok string, body any) (int, map[string]any) {
 	t.Helper()
+	return send(t, "POST", base, path, tok, body)
+}
+
+func send(t *testing.T, method, base, path, tok string, body any) (int, map[string]any) {
+	t.Helper()
 	b, _ := json.Marshal(body)
-	req, _ := http.NewRequest("POST", base+path, bytes.NewReader(b))
+	req, _ := http.NewRequest(method, base+path, bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	if tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
@@ -182,6 +187,54 @@ func TestAuthFlow(t *testing.T) {
 	e.srv.AllowSignup = false
 	if code, _ := post(t, hs.URL, "/api/v1/auth/signup", "", map[string]string{"email": "d@example.com", "password": "correct horse battery"}); code != 403 {
 		t.Errorf("signup must be refusable: %d", code)
+	}
+}
+
+// Owner setup: sign-up stays open only until the first account exists.
+func TestFirstSignupOnly(t *testing.T) {
+	st := store.NewMemory()
+	srv := &Server{Eng: engine.New(engine.DefaultOptions(), st, slog.New(slog.NewTextHandler(io.Discard, nil))), Store: st, FirstSignup: true,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	hs := httptest.NewServer(srv.Handler())
+	defer hs.Close()
+	if _, body := get(t, hs.URL, "/api/v1/auth/config", ""); !strings.Contains(body, `"signup":true`) {
+		t.Fatalf("fresh deployment must allow the owner to sign up: %s", body)
+	}
+	signup(t, hs.URL, "owner@example.com")
+	if code, _ := post(t, hs.URL, "/api/v1/auth/signup", "", map[string]string{"email": "late@example.com", "password": "correct horse battery"}); code != 403 {
+		t.Fatalf("second sign-up must be refused: %d", code)
+	}
+	if _, body := get(t, hs.URL, "/api/v1/auth/config", ""); !strings.Contains(body, `"signup":false`) || !strings.Contains(body, `"oauth":{"read":false,"write":false}`) {
+		t.Fatalf("config after owner sign-up: %s", body)
+	}
+}
+
+// A plain token onboards with no team ID, and write access attaches to the existing project
+// (no duplicate project, no OAuth app), after which sensors install.
+func TestTokenOnboarding(t *testing.T) {
+	e := setup(t)
+	hs, a := e.hs, e.a
+	code, conn := post(t, hs.URL, "/api/v1/connections/token", a, map[string]string{"token": "vercel-token-0123456789abcdef", "access": "read"})
+	if code != 201 || conn["teamId"] != "team_sim" {
+		t.Fatalf("token connect: %d %v", code, conn)
+	}
+	code, prj := post(t, hs.URL, "/api/v1/projects", a, map[string]string{"connectionId": conn["id"].(string), "providerProjectId": "prj_a", "name": "a"})
+	if code != 201 {
+		t.Fatalf("create project: %d %v", code, prj)
+	}
+	id := prj["id"].(string)
+	if code, out := send(t, "PUT", hs.URL, "/api/v1/projects/"+id+"/write", e.b, map[string]string{"connectionId": conn["id"].(string)}); code != 404 {
+		t.Fatalf("other tenant granted write: %d %v", code, out)
+	}
+	code, out := send(t, "PUT", hs.URL, "/api/v1/projects/"+id+"/write", a, map[string]string{"connectionId": conn["id"].(string)})
+	if code != 200 || out["id"] != id || out["write_connection_id"] == conn["id"] {
+		t.Fatalf("grant write: %d %v", code, out)
+	}
+	if code, out := post(t, hs.URL, "/api/v1/projects/"+id+"/sensors", a, map[string]bool{"confirm": true}); code != 200 {
+		t.Fatalf("sensors after grant: %d %v", code, out)
+	}
+	if _, body := get(t, hs.URL, "/api/v1/projects", a); strings.Count(body, `"name":"a"`) != 1 { // setup also registers a fixture prj_a
+		t.Fatalf("expected exactly one project record: %s", body)
 	}
 }
 

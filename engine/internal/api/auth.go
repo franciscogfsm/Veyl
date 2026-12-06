@@ -159,12 +159,26 @@ func readCredentials(r *http.Request) (credentials, error) {
 }
 
 func (s *Server) authConfig(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]bool{"signup": s.AllowSignup})
+	o := s.OAuth
+	writeJSON(w, 200, map[string]any{"signup": s.signupOpen(),
+		"oauth": map[string]bool{"read": o != nil && o.Read.Configured(), "write": o != nil && o.Write.Configured()}})
+}
+
+func (s *Server) signupOpen() bool {
+	if s.FirstSignup {
+		has, err := s.Store.HasUsers()
+		return err == nil && !has
+	}
+	return s.AllowSignup
 }
 
 func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	s.initAuth()
-	if !s.AllowSignup {
+	if s.FirstSignup {
+		s.signupMu.Lock() // check-then-create must not race a second visitor
+		defer s.signupMu.Unlock()
+	}
+	if !s.signupOpen() {
 		writeErr(w, 403, "sign-up is disabled on this deployment")
 		return
 	}

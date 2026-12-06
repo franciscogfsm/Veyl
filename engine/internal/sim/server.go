@@ -331,6 +331,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	p := s.Projects[pid]
 	switch {
+	case req.URL.Path == "/v2/teams":
+		writeJSON(w, map[string]any{"teams": []vercel.Team{{ID: "team_sim", Slug: "sim", Name: "Simulated team"}}})
 	case req.URL.Path == "/v10/projects":
 		var list []map[string]string
 		for id, pr := range s.Projects {

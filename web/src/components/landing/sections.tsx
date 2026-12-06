@@ -275,12 +275,8 @@ export function Limitations() {
 /* ---------------- Open source ---------------- */
 
 const CLONE = [
-  `git clone ${GITHUB} && cd ${GITHUB.split("/").pop()}`,
-  "cp .env.example .env",
-  "docker compose build engine",
-  'echo "$(docker compose run --rm engine keygen)" >> .env',
-  'echo "VEYL_ADMIN_TOKEN=$(openssl rand -hex 32)" >> .env',
-  "docker compose up -d",
+  `curl -fsSL ${GITHUB.replace("github.com", "raw.githubusercontent.com")}/main/scripts/install.sh \\`,
+  "  | sh -s -- api.example.com https://veyl-you.vercel.app",
 ];
 
 export function OpenSource() {

@@ -20,11 +20,16 @@ Google, Bing, Apple, DuckDuckGo, OpenAI, Perplexity and Common Crawl.
 ## 2. Install and configure
 
 ```bash
-# Docker Engine + Compose plugin (skip if already installed)
-curl -fsSL https://get.docker.com | sh
-sudo usermod -aG docker $USER && newgrp docker
+curl -fsSL https://raw.githubusercontent.com/franciscogfsm/Veyl/main/scripts/install.sh | sh -s -- api.example.com https://<your-project>.vercel.app
+```
 
-git clone https://github.com/franciscogfsm/Veyl.git && cd Veyl
+The script clones the repository to `~/veyl` (`VEYL_DIR` overrides it), adds a 2 GB swap file if the
+VM has under 2 GB of RAM and no swap, installs Docker if it is missing, writes `.env` with a fresh
+`VEYL_MASTER_KEYS`, runs `docker compose up -d --build` and waits for `https://api.example.com/healthz`.
+An existing `.env` is never overwritten, and running the command again updates Veyl. From a checkout,
+`./scripts/install.sh <domain> <dashboard-url>` does the same without cloning. To do it by hand instead:
+
+```bash
 cp .env.example .env
 docker compose run --rm engine keygen     # paste the output into .env as VEYL_MASTER_KEYS
 nano .env                                 # VEYL_API_DOMAIN, VEYL_APP_ORIGIN (your Vercel URL)
@@ -48,11 +53,8 @@ NEXT_PUBLIC_SITE_URL=https://<your-project>.vercel.app
 
 ## 4. Create your account
 
-Open the dashboard → **Sign in** → **Create account**. Then, unless you want public sign-ups:
-
-```bash
-sed -i 's/^VEYL_ALLOW_SIGNUP=.*/VEYL_ALLOW_SIGNUP=false/' .env && docker compose up -d
-```
+Open the dashboard → **Sign in** → **Create account**. With `VEYL_ALLOW_SIGNUP=first` (the
+default), sign-up closes as soon as that first account exists. Set `true` for public sign-ups.
 
 ## 5. Data, backups and restore
 

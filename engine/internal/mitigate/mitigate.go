@@ -103,6 +103,15 @@ func (m *Manager) Register(projectID, tenant, providerID string, fw Firewall, ca
 	m.projects[projectID] = &project{tenant: tenant, providerID: providerID, fw: fw, canWrite: canWrite, policy: pol}
 }
 
+// SetFirewall grants write access to a registered project, keeping its policy and state.
+func (m *Manager) SetFirewall(projectID string, fw Firewall) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if p := m.projects[projectID]; p != nil {
+		p.fw, p.canWrite = fw, fw != nil
+	}
+}
+
 func (m *Manager) Policy(projectID string) (Policy, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

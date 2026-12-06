@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/console/common";
 import { Badge, Button, Glass, cx } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
-import { api, useConsole } from "@/lib/console";
+import { getToken } from "@/lib/auth";
+import { API, api, useConsole } from "@/lib/console";
 
 const STEPS = ["Authorize", "Select project", "Shadow Mode", "Sensors"];
 
@@ -25,7 +26,25 @@ export function Connect() {
   const [teamId, setTeamId] = useState("");
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<string>();
+  const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
+  const [viaToken, setViaToken] = useState(false);
+  const [oauthOn, setOauthOn] = useState({ read: true, write: true });
   const demo = c.kind === "demo";
+
+  useEffect(() => {
+    if (!demo) api<{ oauth?: { read: boolean; write: boolean } }>("/api/v1/auth/config").then((r) => r.oauth && setOauthOn(r.oauth)).catch(() => {});
+  }, [demo]);
+
+  // Write access granted (token, or return from Vercel's consent screen): attach it to the project, then install sensors.
+  const grantWrite = (project: string, connection: string) =>
+    api(`/api/v1/projects/${project}/write`, { method: "PUT", body: JSON.stringify({ connectionId: connection }) })
+      .then(() => api(`/api/v1/projects/${project}/sensors`, { method: "POST", body: JSON.stringify({ confirm: true }) }))
+      .then(async () => {
+        await c.actions.refresh();
+        toast({ title: "Sensors installed", body: "Log-only rules are live. They never block a request.", tone: "success" });
+        router.push(c.base);
+      })
+      .catch((e) => toast({ title: "Could not add sensors", body: e instanceof Error ? e.message : String(e), tone: "danger" }));
 
   useEffect(() => {
     if (params.get("error")) toast({ title: "Authorization did not complete", body: "Nothing was stored. Try again or use a scoped token.", tone: "warning" });
@@ -33,7 +52,10 @@ export function Connect() {
 
   useEffect(() => {
     if (!conn || demo) return;
+    const pending = sessionStorage.getItem("veyl.pendingWrite");
+    if (pending) { sessionStorage.removeItem("veyl.pendingWrite"); grantWrite(pending, conn); return; }
     api<{ id: string; name: string }[]>(`/api/v1/connections/${conn}/projects`).then((p) => { setProjects(p); setStep(1); }).catch((e) => toast({ title: "Could not list projects", body: String(e.message ?? e), tone: "danger" }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn, demo, toast]);
 
   const oauth = async (access: "read" | "write") => {
@@ -51,8 +73,12 @@ export function Connect() {
   const withToken = async () => {
     setBusy(true);
     try {
-      const r = await api<{ id: string }>("/api/v1/connections/token", { method: "POST", body: JSON.stringify({ token, teamId, access: "read", label: "Scoped token" }) });
+      const res = await fetch(API + "/api/v1/connections/token", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${await getToken()}` }, body: JSON.stringify({ token, teamId, access: "read", label: "Scoped token" }) });
+      const r = await res.json().catch(() => ({}));
+      if (res.status === 409 && r.teams) { setTeams(r.teams); setTeamId(r.teams[0].id); return; } // several teams: pick one; the token stays in the field
+      if (!res.ok) throw new Error(r.error ?? `Request failed (${res.status})`);
       setToken("");
+      setViaToken(true);
       setConn(r.id);
     } catch (e) {
       toast({ title: "Token rejected", body: e instanceof Error ? e.message : String(e), tone: "danger" });
@@ -88,14 +114,23 @@ export function Connect() {
             <Glass className="p-6">
               <p className="text-[15px] font-medium">Authorize read-only access</p>
               <p className="mt-1 text-[13px] leading-relaxed text-fg-3">Veyl requests <b className="font-medium text-fg-2">Firewall: Read Only</b>. It can read firewall events and configuration. It cannot change anything.</p>
-              <Button variant="primary" size="lg" className="mt-5 w-full sm:w-auto" disabled={busy} onClick={() => oauth("read")}><Plug className="size-4" /> Connect Vercel</Button>
-              <details className="mt-6 text-[13px]">
-                <summary className="cursor-pointer text-fg-2">Use a scoped access token instead</summary>
+              {oauthOn.read && <Button variant="primary" size="lg" className="mt-5 w-full sm:w-auto" disabled={busy} onClick={() => oauth("read")}><Plug className="size-4" /> Connect Vercel</Button>}
+              <details className="mt-6 text-[13px]" open={!oauthOn.read}>
+                <summary className="cursor-pointer text-fg-2">{oauthOn.read ? "Use an access token instead" : "Paste a Vercel access token"}</summary>
                 <div className="mt-3 space-y-3">
-                  <p className="text-[12.5px] leading-relaxed text-fg-3">Create a token in Vercel scoped to the team that owns the project. It is validated, encrypted with AES-256-GCM and never shown again.</p>
+                  <p className="text-[12.5px] leading-relaxed text-fg-3">
+                    <a href="https://vercel.com/account/settings/tokens" target="_blank" rel="noreferrer" className="text-fg-2 underline underline-offset-2">Create a token</a> scoped to the team that owns the project and paste it here. Veyl finds the team itself. The token is validated, encrypted with AES-256-GCM and never shown again. Veyl only reads until you allow sensors.
+                  </p>
                   <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Vercel access token" autoComplete="off" className="h-9 w-full rounded-[10px] bg-transparent px-3 font-mono text-[12.5px] ring-1 ring-line-2 outline-none focus:ring-steel" aria-label="Vercel access token" />
-                  <input value={teamId} onChange={(e) => setTeamId(e.target.value)} placeholder="Team ID (team_…)" className="h-9 w-full rounded-[10px] bg-transparent px-3 font-mono text-[12.5px] ring-1 ring-line-2 outline-none focus:ring-steel" aria-label="Vercel team ID" />
-                  <Button disabled={busy || demo || token.length < 20} onClick={withToken}><KeyRound className="size-3.5" /> Validate token</Button>
+                  {teams.length > 1 && (
+                    <label className="flex flex-wrap items-center gap-3 text-[12.5px] text-fg-3">
+                      This token sees several teams. Which one owns the project?
+                      <select value={teamId} onChange={(e) => setTeamId(e.target.value)} className="h-8 rounded-lg bg-transparent px-2 ring-1 ring-line-2" aria-label="Vercel team">
+                        {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <Button variant={oauthOn.read ? undefined : "primary"} disabled={busy || demo || token.length < 20} onClick={withToken}><KeyRound className="size-3.5" /> {teams.length > 1 ? "Continue" : "Connect with token"}</Button>
                 </div>
               </details>
             </Glass>
@@ -139,8 +174,14 @@ export function Connect() {
                 Read-only access only shows what your existing rules already matched. Sensors are 7 Vercel custom rules with the <span className="font-mono">log</span> action. They never block or change a request, they cost nothing, and they let Veyl see probing your rules allow. They need <b className="font-medium text-fg-2">Firewall: Read and Write</b>, authorized separately. With write access in Shadow Mode, Veyl only ever writes <span className="font-mono">veyl:sensor:*</span> rules.
               </p>
               <div className="mt-5 flex flex-wrap gap-2">
-                <Button variant="primary" disabled={busy} onClick={() => (demo ? toast({ title: "Preview", body: "In a real account this opens Vercel's consent screen for write access.", tone: "success" }) : oauth("write"))}>Authorize write access</Button>
-                <Button variant="ghost" onClick={() => router.push(created ? c.base : c.base)}>Stay read-only</Button>
+                <Button variant="primary" disabled={busy || (!demo && !viaToken && !oauthOn.write)} onClick={() => {
+                  if (demo) return toast({ title: "Preview", body: "In a real account this opens Vercel's consent screen for write access.", tone: "success" });
+                  if (!created || !conn) return;
+                  if (viaToken) { setBusy(true); return grantWrite(created, conn).finally(() => setBusy(false)); }
+                  sessionStorage.setItem("veyl.pendingWrite", created);
+                  oauth("write");
+                }}>{busy ? "Installing sensors…" : viaToken ? "Install sensors with my token" : "Authorize and install sensors"}</Button>
+                <Button variant="ghost" onClick={() => router.push(c.base)}>Stay read-only</Button>
               </div>
             </Glass>
           )}

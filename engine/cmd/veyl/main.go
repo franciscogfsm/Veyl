@@ -137,7 +137,7 @@ func serve(simMode bool) error {
 	)
 	srv := &api.Server{Eng: eng, Store: st, Keys: keys, OAuth: flow, Log: lg,
 		AdminToken: os.Getenv("VEYL_ADMIN_TOKEN"), AdminTenant: env("VEYL_ADMIN_TENANT", "self"),
-		AppOrigin: env("VEYL_APP_ORIGIN", "http://localhost:3000"), AllowSignup: os.Getenv("VEYL_ALLOW_SIGNUP") == "true",
+		AppOrigin: env("VEYL_APP_ORIGIN", "http://localhost:3000"), AllowSignup: os.Getenv("VEYL_ALLOW_SIGNUP") == "true", FirstSignup: os.Getenv("VEYL_ALLOW_SIGNUP") == "first",
 		TrustProxy: os.Getenv("VEYL_TRUST_PROXY") == "true"}
 
 	if simMode {

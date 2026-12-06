@@ -41,6 +41,7 @@ type Server struct {
 	AdminTenant string
 	AppOrigin   string // dashboard origins, comma-separated; the first is the OAuth return target
 	AllowSignup bool   // open email/password registration
+	FirstSignup bool   // registration open only until the first account exists (owner setup)
 	TrustProxy  bool   // behind Caddy: client IP from the proxy-appended X-Forwarded-For
 	VercelAPI   string // override for sim mode
 	VercelHTTP  *http.Client
@@ -49,6 +50,7 @@ type Server struct {
 	memMu    sync.Mutex
 	memCache map[string]memEntry
 
+	signupMu           sync.Mutex // serializes first-account sign-up
 	authOnce           sync.Once
 	ipLimit, userLimit *limiter
 }
@@ -98,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/projects/{id}/health", auth(s.health))
 	mux.HandleFunc("PUT /api/v1/projects/{id}/mode", auth(s.setMode))
 	mux.HandleFunc("POST /api/v1/projects/{id}/sensors", auth(s.installSensors))
+	mux.HandleFunc("PUT /api/v1/projects/{id}/write", auth(s.grantWrite))
 	mux.HandleFunc("GET /api/v1/projects/{id}/sensors/plan", auth(s.sensorPlan))
 	mux.HandleFunc("PUT /api/v1/projects/{id}/allowlist", auth(s.setAllowlist))
 	mux.HandleFunc("POST /api/v1/projects/{id}/killswitch", auth(s.kill))
@@ -665,6 +668,25 @@ func (s *Server) tokenConnection(w http.ResponseWriter, r *http.Request, p princ
 		return
 	}
 	c.Sealed = sealed
+	if c.TeamID == "" { // most tokens see exactly one team; ask only when there is a real choice
+		cl, err := s.client(c)
+		if err != nil {
+			writeErr(w, 500, "credential error")
+			return
+		}
+		teams, err := cl.ListTeams(r.Context())
+		if err != nil {
+			writeErr(w, 400, "token validation failed: "+safeErr(err))
+			return
+		}
+		if len(teams) > 1 {
+			writeJSON(w, 409, map[string]any{"error": "this token can access several teams; pick one", "teams": teams})
+			return
+		}
+		if len(teams) == 1 {
+			c.TeamID = teams[0].ID
+		}
+	}
 	if _, err := s.listProviderProjects(r.Context(), c); err != nil {
 		writeErr(w, 400, "token validation failed: "+safeErr(err))
 		return
@@ -824,6 +846,58 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request, p princip
 	s.Eng.AddProject(rec, read, write)
 	s.auditLog(p, rec.ID, "project.connected", map[string]string{"provider_project": rec.ProviderProjectID, "write": fmt.Sprint(write != nil), "mode": "shadow"})
 	writeJSON(w, 201, rec)
+}
+
+// grantWrite attaches write access to an existing project: a write-scoped connection, or the
+// project's own token connection (a Vercel token already carries write; this is the explicit opt-in).
+func (s *Server) grantWrite(w http.ResponseWriter, r *http.Request, p principal) {
+	rec, _, ok := s.project(w, r, p)
+	if !ok {
+		return
+	}
+	var body struct {
+		ConnectionID string `json:"connectionId"`
+	}
+	if err := decode(r, &body); err != nil || body.ConnectionID == "" {
+		writeErr(w, 400, "connectionId is required")
+		return
+	}
+	c, err := s.Store.GetConnection(p.tenant, body.ConnectionID)
+	if err != nil {
+		writeErr(w, 404, "connection not found")
+		return
+	}
+	if c.Access != "write" {
+		if c.Method != "token" || c.ID != rec.ReadConnectionID {
+			writeErr(w, 400, "connection is not write-scoped")
+			return
+		}
+		raw, err := s.Keys.Open(c.Sealed, c.ID)
+		if err != nil {
+			writeErr(w, 500, "credential error")
+			return
+		}
+		var sec oauth.Secret
+		_ = json.Unmarshal(raw, &sec)
+		c.ID, c.Access, c.Label, c.CreatedAt = newID("conn_"), "write", "Scoped token (sensors)", time.Now().UTC()
+		if c.Sealed, err = oauth.Seal(s.Keys, c.ID, sec); err != nil || s.Store.PutConnection(c) != nil {
+			writeErr(w, 500, "storage error")
+			return
+		}
+		s.auditLog(p, "", "connection.created", map[string]string{"id": c.ID, "method": "token", "access": "write"})
+	}
+	cl, err := s.client(c)
+	if err != nil {
+		writeErr(w, 500, "credential error")
+		return
+	}
+	if _, err := cl.GetConfig(r.Context(), rec.ProviderProjectID); err != nil {
+		writeErr(w, 400, "cannot read this project with that connection: "+safeErr(err))
+		return
+	}
+	rec, _ = s.Eng.SetWrite(rec.ID, c.ID, cl)
+	s.auditLog(p, rec.ID, "project.write_granted", map[string]string{"connection": c.ID})
+	writeJSON(w, 200, rec)
 }
 
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request, p principal) {

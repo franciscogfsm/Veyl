@@ -356,6 +356,20 @@ func ParseTime(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// Team is a Vercel team the token can access.
+type Team struct {
+	ID   string `json:"id"`
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+// ListTeams returns the teams visible to the token (GET /v2/teams).
+func (c *Client) ListTeams(ctx context.Context) ([]Team, error) {
+	var out struct{ Teams []Team }
+	err := c.do(ctx, http.MethodGet, "/v2/teams", url.Values{"limit": {"100"}}, nil, &out)
+	return out.Teams, err
+}
+
 // ListProjects returns {id, name} for projects visible to the token (GET /v10/projects).
 func (c *Client) ListProjects(ctx context.Context) ([]map[string]string, error) {
 	var raw json.RawMessage
