@@ -99,7 +99,7 @@ export function AreaChart({ series, labels, height = 180, format = (v) => String
         )}
       </svg>
       {hover !== null && (
-        <div className="glass glass-strong pointer-events-none absolute top-1 z-10 min-w-36 px-3 py-2 text-[12px]" style={{ left: `clamp(0px, calc(${(hover / Math.max(1, len - 1)) * 100}% - 72px), calc(100% - 150px))` }}>
+        <div className="glass glass-strong pointer-events-none absolute! top-1 z-10 min-w-36 px-3 py-2 text-[12px]" style={{ left: `clamp(0px, calc(${(hover / Math.max(1, len - 1)) * 100}% - 72px), calc(100% - 150px))` }}>
           <p className="mb-1 font-mono text-[11px] text-fg-3">{labels[hover]}</p>
           {series.map((s) => (
             <p key={s.key} className="flex items-center justify-between gap-4">

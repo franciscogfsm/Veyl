@@ -404,6 +404,7 @@ func (s *Server) installSensors(w http.ResponseWriter, r *http.Request, p princi
 		return
 	}
 	res, err := s.Eng.Mit.InstallSensors(r.Context(), rec.ID, p.user, body.Families)
+	s.Eng.RefreshConfigSoon(rec.ID) // also after a partial install: show what is actually in the firewall
 	if err != nil {
 		writeErr(w, statusFor(err), err.Error())
 		return

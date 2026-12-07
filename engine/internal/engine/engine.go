@@ -177,6 +177,19 @@ func (e *Engine) RefreshCrawlers(ctx context.Context, hc *http.Client) error {
 	return err
 }
 
+// RefreshConfigSoon makes the next poll re-read the firewall configuration, after Veyl changed it.
+func (e *Engine) RefreshConfigSoon(id string) {
+	e.mu.RLock()
+	r := e.proj[id]
+	e.mu.RUnlock()
+	if r != nil {
+		r.mu.Lock()
+		r.cfgAt = time.Time{}
+		r.next = e.Now()
+		r.mu.Unlock()
+	}
+}
+
 func (e *Engine) RemoveProject(id string) {
 	e.mu.Lock()
 	delete(e.proj, id)
