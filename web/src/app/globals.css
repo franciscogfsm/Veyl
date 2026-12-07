@@ -130,8 +130,6 @@ body {
 .glass {
   position: relative;
   background: var(--glass);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  backdrop-filter: blur(20px) saturate(150%);
   box-shadow: var(--glass-shadow);
   border-radius: 14px;
   isolation: isolate;
@@ -164,8 +162,12 @@ body {
 .glass:hover {
   --spec: 1;
 }
+/* Blur only on surfaces that float over moving content. On every card it made Chrome
+   re-blur the page each animation frame, which showed up as flickering bands. */
 .glass-strong {
   background: var(--glass-2);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
 }
 
 .hairline {
