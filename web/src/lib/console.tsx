@@ -23,6 +23,7 @@ export interface ConsoleState {
   audit: AuditEntry[];
   families: SensorFamily[];
   sensorRules: SensorRuleView[];
+  trap?: string; // this project's robots.txt decoy path, when its rule fits
   guards: GuardEvidence[];
   feed: Observation[];
   snapshots: Snapshot[];
@@ -186,7 +187,7 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
   const [mitigations, setMitigations] = useState<Mitigation[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [health, setHealth] = useState<{ health: Health; killed: boolean }>();
-  const [plan, setPlan] = useState<{ families: SensorFamily[]; rules: SensorRuleView[] }>({ families: [], rules: [] });
+  const [plan, setPlan] = useState<{ families: SensorFamily[]; rules: SensorRuleView[]; plan?: { trap?: string } }>({ families: [], rules: [] });
   const [guards, setGuards] = useState<GuardEvidence[]>([]);
   const [feed, setFeed] = useState<Observation[]>([]);
   const [now, setNow] = useState(() => new Date(0)); // set on first client load; prerender must be deterministic
@@ -208,7 +209,7 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
       if (id) {
         const [h, s, g] = await Promise.all([
           api<{ health: Health; killed: boolean }>(`/api/v1/projects/${id}/health`),
-          api<{ families: SensorFamily[]; rules: SensorRuleView[] }>(`/api/v1/projects/${id}/sensors/plan`),
+          api<{ families: SensorFamily[]; rules: SensorRuleView[]; plan?: { trap?: string } }>(`/api/v1/projects/${id}/sensors/plan`),
           api<{ guards: GuardEvidence[] }>(`/api/v1/projects/${id}/guards`),
         ]);
         setHealth(h); setPlan(s); setGuards(g.guards ?? []);
@@ -259,7 +260,7 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
     const post = (path: string, body?: unknown, method = "POST") => api(path, { method, body: body ? JSON.stringify(body) : undefined });
     return {
       kind: "live", base, ready, error, project, projects, health: health?.health, incidents, delta, mitigations, audit,
-      families: plan.families, sensorRules: plan.rules, guards, feed, snapshots: [], now, killed: health?.killed ?? false,
+      families: plan.families, sensorRules: plan.rules, trap: plan.plan?.trap, guards, feed, snapshots: [], now, killed: health?.killed ?? false,
       getIncident: async (id) => (await api<{ incident: Incident }>(`/api/v1/incidents/${encodeURIComponent(id)}`)).incident,
       actions: {
         label: (id, l) => run(l ? `Labelled ${l}` : "Label cleared", () => post(`/api/v1/incidents/${id}/label`, { label: l })),

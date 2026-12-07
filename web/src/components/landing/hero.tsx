@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
+import { ArrowRight } from "@/components/brand/icons";
 import { Github } from "@/components/brand/github";
 import { motion, useReducedMotion, useScroll, useSpring, useTransform } from "motion/react";
 import Link from "next/link";

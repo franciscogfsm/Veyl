@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Play } from "lucide-react";
+import { ArrowUpRight, Play } from "@/components/brand/icons";
 import Link from "next/link";
 import { AreaChart, Bar, DeltaFlow, Legend } from "@/components/charts/charts";
 import { ConfBadge, DeltaBadge, Loading, PageHeader, TextLink, activitySeries } from "@/components/console/common";
@@ -102,6 +102,7 @@ export function Overview() {
                 {(h?.sensorRules ?? []).map((f) => <Badge key={f} tone="outline">{fam(f)}</Badge>)}
                 {!h?.sensorRules?.length && <Badge tone="muted">None. Read-only mode sees existing rules only.</Badge>}
               </div>
+              {c.trap && c.project.write_connection_id && <TextLink href={c.base + "/policies"}>Set up the robots.txt trap</TextLink>}
             </div>
             <p className="text-[12px] leading-relaxed text-fg-3">Veyl reads policy-level aggregates from the Vercel Firewall API. It never sees request bodies, headers or cookies, and it is not in your request path.</p>
           </div>

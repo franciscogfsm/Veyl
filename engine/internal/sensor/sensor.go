@@ -8,6 +8,8 @@
 package sensor
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"sort"
 	"strings"
@@ -129,11 +131,13 @@ var Families = []Family{
 	},
 	{
 		ID: "secrets", Title: "Secret & credential file access", Weight: 30, Value: 10, Promotable: true,
-		Description: "Requests for files that only exist to hold credentials: .env, .git, cloud keys.",
+		Description: "Requests for files that only exist to hold credentials: .env, .git, cloud keys, AI coding-tool configs.",
 		Groups: join(
 			anyOf("path", "suf", "/.env", ".env.local", ".env.production", ".env.backup", "/.git/config", "/.git/HEAD",
 				"/.aws/credentials", "/.npmrc", "/.htpasswd", "/id_rsa", "/.DS_Store", "/wp-config.php", "/.docker/config.json",
-				"/config/secrets.yml", "/.ssh/authorized_keys"),
+				"/config/secrets.yml", "/.ssh/authorized_keys", ".env.development",
+				// AI coding-tool configs: hold API keys and MCP server tokens, never served by a site.
+				"/.mcp.json", "/.cursor/mcp.json", "/.claude/settings.local.json", "/.vscode/sftp.json"),
 			anyOf("path", "pre", "/.git/", "/.svn/", "/.hg/"),
 		),
 	},
@@ -182,6 +186,29 @@ type Plan struct {
 	Merged      []string       `json:"mergedFamilies"`
 	Dropped     []string       `json:"droppedGroups,omitempty"`
 	Warnings    []string       `json:"warnings"`
+	Trap        string         `json:"trap,omitempty"` // decoy path, when its rule fits
+}
+
+// TrapFamily is the per-project decoy: a secret path published only as a robots.txt Disallow
+// line. Honest crawlers obey Disallow and never fetch it; reconnaissance tools and AI agents
+// read robots.txt for paths worth trying. Nothing links to it, so a hit is deliberate.
+const TrapFamily = "trap"
+
+// TrapPath derives the decoy from the project's private random Veyl ID: unguessable, nothing to store.
+func TrapPath(projectID string) string {
+	h := sha256.Sum256([]byte("veyl-trap:" + projectID))
+	return "/internal-api-" + hex.EncodeToString(h[:5])
+}
+
+// AddTrap appends the decoy rule only into a free rule slot, so it never displaces a sensor.
+func (p *Plan) AddTrap(projectID string) {
+	if p.Limit-p.UsedByOther-p.Reserved <= len(p.Rules) {
+		p.Warnings = append(p.Warnings, "no free rule slot for the robots.txt trap")
+		return
+	}
+	p.Trap = TrapPath(projectID)
+	p.Rules = append(p.Rules, CompiledRule{Rule: logRule(TrapFamily, "Decoy path listed only in robots.txt Disallow; nothing links to it.", anyOf("path", "pre", p.Trap)), Families: []string{TrapFamily}})
+	p.Separate = append(p.Separate, TrapFamily)
 }
 
 // Compile plans sensor rules within capacity. It never plans to remove a customer rule.

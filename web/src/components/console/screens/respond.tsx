@@ -1,9 +1,9 @@
 "use client";
 
-import { Code2, OctagonX, ShieldCheck } from "lucide-react";
+import { Code2, OctagonX, ShieldCheck } from "@/components/brand/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import { Loading, PageHeader } from "@/components/console/common";
+import { Loading, PageHeader, TrapCard } from "@/components/console/common";
 import { Badge, Button, Empty, Glass, Panel, cx } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
 import { dateTime, fam } from "@/lib/format";
@@ -149,6 +149,7 @@ export function Policies() {
         <div className="mt-2 flex gap-4 text-[11.5px] text-fg-3"><span>■ <span className="text-fg-2">{customer}</span> your rules</span><span className="text-veyl">■ <span className="text-fg-2">{sensors}</span> Veyl sensors</span>{h?.enforceRule && <span className="text-ember">■ <span className="text-fg-2">1</span> veyl:enforce</span>}</div>
       </Glass>
 
+      {c.trap && canWrite && <div className="mt-4"><TrapCard path={c.trap} installed={!!h?.sensorRules?.includes("trap")} projectId={c.project!.id} /></div>}
       <div className="mt-4 grid gap-4 xl:grid-cols-[1.2fr_1fr]">
         <Panel title="Sensor rules" sub="Action: log. Rule execution continues and requests are never changed." action={canWrite && <Button size="sm" onClick={() => c.actions.installSensors()}>Reconcile</Button>}>
           <ul className="divide-y divide-line">

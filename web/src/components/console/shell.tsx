@@ -3,7 +3,7 @@
 import { Command } from "cmdk";
 import {
   Activity, BarChart3, BookOpen, CreditCard, Eye, FileClock, Flame, Gauge, LayoutGrid, Menu, Moon, Plug, Search, Settings, Shield, ShieldCheck, Sun, X, Layers,
-} from "lucide-react";
+} from "@/components/brand/icons";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -35,6 +35,12 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     { href: "/billing", label: "Usage & Billing", icon: CreditCard, key: "b" },
   ] },
 ];
+
+export type ThemeMode = "dark" | "light" | "system";
+export function setTheme(m: ThemeMode) {
+  try { localStorage.setItem("veyl-theme", m); } catch {}
+  document.documentElement.dataset.theme = m === "system" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : m;
+}
 
 export function toggleTheme() {
   const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";

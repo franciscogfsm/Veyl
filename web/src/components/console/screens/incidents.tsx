@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ChevronDown, Flame, Play, Search } from "lucide-react";
+import { ArrowLeft, ChevronDown, Flame, Play, Search } from "@/components/brand/icons";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -84,6 +84,7 @@ export function Incidents() {
                       <Link href={`${c.base}/incidents/${i.id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>{i.source}</Link>
                       {i.campaignId && <Badge tone="outline" className="ml-2">campaign</Badge>}
                       {i.crawler && <Badge tone="muted" className="ml-2">verified {i.crawler}</Badge>}
+                      {i.signals?.some((s) => s.id === "trap") && <Badge tone="high" className="ml-2">took the bait</Badge>}
                     </td>
                     <td className="max-w-[360px] px-3 py-3">
                       <p className="truncate text-fg-2">{i.summary}</p>

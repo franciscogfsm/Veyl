@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye } from "lucide-react";
+import { Eye } from "@/components/brand/icons";
 import Link from "next/link";
 import { Loading, PageHeader } from "@/components/console/common";
 import { LabelControl } from "@/components/console/screens/incidents";

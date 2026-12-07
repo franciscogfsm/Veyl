@@ -356,11 +356,19 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 	// --- content: what was probed ---
 	var probe []string
 	for f := range fam {
-		if !nonContent[f] {
+		if !nonContent[f] && f != sensor.TrapFamily {
 			probe = append(probe, f)
 		}
 	}
 	sort.Strings(probe)
+	if c := fam[sensor.TrapFamily]; c > 0 {
+		sigs = append(sigs, model.Signal{
+			ID: "trap", Class: "behaviour", Weight: 45,
+			Observed:    fmt.Sprintf("%d requests for this project's decoy path, which exists only as a Disallow line in robots.txt.", c),
+			Why:         "Nothing links to the decoy and honest crawlers obey Disallow. Reading robots.txt for paths to try is reconnaissance, typical of scanners and AI agents.",
+			Uncertainty: "A curious person reading robots.txt, or a crawler that ignores it, can follow it too. Alone it stays at medium; with any other probe it is high.",
+		})
+	}
 	var promHits, promMax, lookHits int64
 	promRepeated := 0
 	for _, f := range probe {
@@ -660,7 +668,7 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 	// Crawl pattern: crawlers and link checkers reach probe-looking URLs by following stale
 	// or spam links. Behavioural evidence (reacting to blocks, password guessing) overrides.
 	// Payloads refused again and again override it from 5 payloads; 3-4 is a developer testing too.
-	if conf.Rank() > model.ConfMedium.Rank() && len(probe) > 0 && !hasAny(sigs, "adaptation", "persistence", "credential_attack", "accomplice", "api_enumeration") &&
+	if conf.Rank() > model.ConfMedium.Rank() && len(probe) > 0 && !hasAny(sigs, "adaptation", "persistence", "credential_attack", "accomplice", "api_enumeration", "trap") &&
 		!(hasSignal(sigs, "auth_bypass") && fam["exploit_payload"] >= 5) {
 		var hits, top int64
 		for _, f := range probe {
@@ -915,8 +923,10 @@ func scoreOf(sigs []model.Signal) (float64, model.Confidence) {
 	switch {
 	case total >= 60 && len(classes) >= 3 && strong:
 		return total, model.ConfHigh
-	case total >= 60 && classes["content"] && hasAny(sigs, "repetition", "auth_bypass"): // repeated precise probing, or payloads refused again and again
+	case total >= 60 && classes["content"] && hasAny(sigs, "repetition", "auth_bypass", "trap"): // repeated precise probing, payloads refused again and again, or probing after taking the bait
 		return total, model.ConfHigh
+	case total >= 35 && hasSignal(sigs, "trap"):
+		return total, model.ConfMedium
 	case total >= 35 && len(classes) >= 2:
 		return total, model.ConfMedium
 	case total >= 15:

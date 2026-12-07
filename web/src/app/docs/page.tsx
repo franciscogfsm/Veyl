@@ -117,6 +117,7 @@ GET    /api/v1/projects                    list projects + health
 POST   /api/v1/projects                    connect (starts in Shadow Mode)
 PUT    /api/v1/projects/{id}/mode          shadow | approval | enforce
 POST   /api/v1/projects/{id}/sensors       install log-only sensors (confirm: true)
+POST   /api/v1/projects/{id}/trap/check    is the robots.txt decoy line live? ({site})
 PUT    /api/v1/projects/{id}/write         attach write access (connectionId)
 GET    /api/v1/projects/{id}/guards        guard readiness evidence
 POST   /api/v1/projects/{id}/killswitch    disable all Veyl blocking

@@ -1,13 +1,14 @@
 "use client";
 
-import { Check, CircleAlert, FileClock, Plus, ShieldCheck } from "lucide-react";
+import { Check, CircleAlert, FileClock, Plus, ShieldCheck } from "@/components/brand/icons";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Loading, PageHeader } from "@/components/console/common";
 import { ConfirmButton } from "@/components/console/screens/respond";
-import { Badge, Button, ButtonLink, Empty, Glass, Panel, Stat, cx } from "@/components/ui/primitives";
+import { setTheme, type ThemeMode } from "@/components/console/shell";
+import { Badge, Button, ButtonLink, Empty, Glass, Panel, Segmented, Stat, cx } from "@/components/ui/primitives";
 import { api, useConsole } from "@/lib/console";
-import { ago, dateTime, dur, fam, n } from "@/lib/format";
+import { ago, dateTime, dur, fam, localTimes, n, setLocalTimes } from "@/lib/format";
 
 export function Projects() {
   const c = useConsole();
@@ -147,6 +148,7 @@ export function SettingsScreen() {
     <>
       <PageHeader title="Settings" description={c.project ? `${c.project.name} · ${c.project.plan} plan` : undefined} />
       <div className="grid gap-4 xl:grid-cols-2">
+        <Appearance />
         <Panel title="Allowlist" sub="IPs and CIDR ranges for authorized scanners, monitors and partners. Never proposed for mitigation, and excluded from guards.">
           <AllowlistEditor key={initial} initial={initial} />
         </Panel>
@@ -174,6 +176,29 @@ export function SettingsScreen() {
         </Panel>
       </div>
     </>
+  );
+}
+
+/** Per-browser preferences: kept in this browser only, never sent to the engine. */
+function Appearance() {
+  const c = useConsole();
+  const [theme, setT] = useState<ThemeMode>(() => { try { return (localStorage.getItem("veyl-theme") as ThemeMode) ?? "dark"; } catch { return "dark"; } });
+  const [tz, setTz] = useState<"utc" | "local">(() => (localTimes() ? "local" : "utc"));
+  const zone = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "";
+  return (
+    <Panel title="Appearance" sub="Saved in this browser only">
+      <div className="space-y-4 text-[13px]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-fg-2">Theme</span>
+          <Segmented layoutId="pref-theme" value={theme} onChange={(v) => { setTheme(v); setT(v); }} options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "System" }]} />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-fg-2">Times</span>
+          <Segmented layoutId="pref-tz" value={tz} onChange={(v) => { setLocalTimes(v === "local"); setTz(v); void c.actions.refresh(); }} options={[{ value: "utc", label: "UTC" }, { value: "local", label: zone ? `Local (${zone})` : "Local" }]} />
+        </div>
+        <p className="text-[12px] text-fg-3">UTC matches Vercel&apos;s firewall logs, which helps when comparing them side by side.</p>
+      </div>
+    </Panel>
   );
 }
 

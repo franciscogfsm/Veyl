@@ -1,6 +1,6 @@
 "use client";
 
-import { Info } from "lucide-react";
+import { Info } from "@/components/brand/icons";
 import { DeltaFlow } from "@/components/charts/charts";
 import { Loading, PageHeader } from "@/components/console/common";
 import { deltaFlows } from "@/components/console/screens/overview";

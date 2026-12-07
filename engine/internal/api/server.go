@@ -102,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/projects/{id}/sensors", auth(s.installSensors))
 	mux.HandleFunc("PUT /api/v1/projects/{id}/write", auth(s.grantWrite))
 	mux.HandleFunc("GET /api/v1/projects/{id}/sensors/plan", auth(s.sensorPlan))
+	mux.HandleFunc("POST /api/v1/projects/{id}/trap/check", auth(s.trapCheck))
 	mux.HandleFunc("PUT /api/v1/projects/{id}/allowlist", auth(s.setAllowlist))
 	mux.HandleFunc("POST /api/v1/projects/{id}/killswitch", auth(s.kill))
 	mux.HandleFunc("DELETE /api/v1/projects/{id}/killswitch", auth(s.release))
@@ -372,6 +373,7 @@ func (s *Server) sensorPlan(w http.ResponseWriter, r *http.Request, p principal)
 		other--
 	}
 	plan := sensor.Compile(h.RuleLimit, max(0, other), !sensor.EnforceViaIPBlocks(h.RuleLimit), nil)
+	plan.AddTrap(rec.ID)
 	type ruleView struct {
 		Name     string   `json:"name"`
 		Families []string `json:"families"`

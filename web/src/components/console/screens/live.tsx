@@ -1,11 +1,11 @@
 "use client";
 
-import { Radio } from "lucide-react";
+import { Crosshair, Radio } from "@/components/brand/icons";
 import { AreaChart, Legend } from "@/components/charts/charts";
 import { Loading, PageHeader, activitySeries } from "@/components/console/common";
 import { Badge, Empty, Glass, Panel, Stat, cx } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
-import { fam, kindLabel, outcomeLabel, time } from "@/lib/format";
+import { fam, kindLabel, outcomeLabel, time, tzSuffix } from "@/lib/format";
 
 export function Live() {
   const c = useConsole();
@@ -22,7 +22,7 @@ export function Live() {
       <PageHeader
         title="Live Activity"
         description={c.kind === "demo" ? "Replaying the synthetic scenario at 1 minute every 1.4 seconds. Each row is a provider aggregate (one source, one policy, one window), not an individual request." : "Streaming normalized provider aggregates as the engine ingests them. Each row covers one source, one policy and one window, not an individual request."}
-        eyebrow={<span className="inline-flex items-center gap-2 text-[12px] text-fg-3"><span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-steel opacity-60" /><span className="relative inline-flex size-2 rounded-full bg-steel" /></span>{c.kind === "demo" ? `Scenario time ${time(c.now)} UTC` : "Connected"}</span>}
+        eyebrow={<span className="inline-flex items-center gap-2 text-[12px] text-fg-3"><span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-steel opacity-60" /><span className="relative inline-flex size-2 rounded-full bg-steel" /></span>{c.kind === "demo" ? `Scenario time ${time(c.now)}${tzSuffix()}` : "Connected"}</span>}
       />
       <div className="grid gap-4 sm:grid-cols-3">
         <Glass className="p-5"><Stat label="Mitigated by Vercel · last 5 min" value={sum((k, o) => k !== "sensor" && ["denied", "challenged", "rate_limited"].includes(o))} tone="vercel" /></Glass>
@@ -45,8 +45,8 @@ export function Live() {
                       <span className="font-mono text-[11px] text-fg-3">{time(o.end, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
                       <span className="truncate font-mono text-[12px] text-fg-2">{o.source}</span>
                       <span className="flex min-w-0 items-center gap-2">
-                        <span className={cx("h-1.5 w-3 shrink-0 rounded-full", mit ? "bg-vercel" : "bg-veyl")} />
-                        <span className="truncate text-fg-2">{o.family ? fam(o.family) : o.ruleName || kindLabel[o.kind]}</span>
+                        {o.family === "trap" ? <Crosshair className="size-3.5 shrink-0 text-ember" aria-hidden /> : <span className={cx("h-1.5 w-3 shrink-0 rounded-full", mit ? "bg-vercel" : "bg-veyl")} />}
+                        <span className={cx("truncate", o.family === "trap" ? "font-medium text-fg" : "text-fg-2")}>{o.family === "trap" ? "Took the bait: robots.txt decoy" : o.family ? fam(o.family) : o.ruleName || kindLabel[o.kind]}</span>
                         <span className="hidden truncate text-fg-3 md:inline">· {outcomeLabel[o.outcome]} by {kindLabel[o.kind].toLowerCase()}</span>
                       </span>
                       <span className="tabular text-right text-fg">×{o.count}</span>

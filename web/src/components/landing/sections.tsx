@@ -1,7 +1,7 @@
 "use client";
 
 import { Github } from "@/components/brand/github";
-import { ArrowRight, BookOpen, Check, ChevronDown, Code2, Container, Eye, FileLock2, GitPullRequest, KeyRound, Layers, Lock, Plug, Route, Scale, ShieldOff, Sparkles, Undo2 } from "lucide-react";
+import { ArrowRight, BookOpen, Check, ChevronDown, Code2, Container, Eye, FileLock2, GitPullRequest, KeyRound, Layers, Lock, Plug, Route, Scale, ShieldOff, Sparkles, Undo2 } from "@/components/brand/icons";
 import { AnimatePresence, motion, useInView, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";

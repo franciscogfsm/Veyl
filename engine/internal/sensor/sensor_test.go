@@ -42,3 +42,21 @@ func TestFamiliesFitRuleLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestTrapOnlyInFreeSlot(t *testing.T) {
+	p := Compile(40, 2, true, nil)
+	n := len(p.Rules)
+	p.AddTrap("prj_abc")
+	if p.Trap != TrapPath("prj_abc") || len(p.Rules) != n+1 || p.Rules[n].Rule.Name != Prefix+TrapFamily {
+		t.Fatalf("trap not added with free capacity: %+v", p.Separate)
+	}
+	if TrapPath("prj_abc") == TrapPath("prj_abd") {
+		t.Fatal("decoy paths must differ per project")
+	}
+	full := Compile(3, 0, false, nil) // Hobby: every slot already holds a sensor
+	before := len(full.Rules)
+	full.AddTrap("prj_abc")
+	if full.Trap != "" || len(full.Rules) != before {
+		t.Fatal("trap must never displace a sensor")
+	}
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Link2, Pause, Play, RotateCcw } from "lucide-react";
+import { ArrowLeft, Link2, Pause, Play, RotateCcw } from "@/components/brand/icons";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -11,7 +11,7 @@ import { useIncident } from "@/components/console/screens/incidents";
 import { Button, Empty, Glass, Kbd, Segmented, cx } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { useConsole } from "@/lib/console";
-import { fam, time } from "@/lib/format";
+import { fam, time, tzSuffix } from "@/lib/format";
 import type { Confidence, Incident, TimelineEntry } from "@/lib/types";
 
 const LANE_ORDER = ["secrets", "traversal_injection", "source_disclosure", "admin_probe", "scanner_tooling", "auth_failure", "not_found", "misc"];
@@ -118,7 +118,7 @@ function Player({ inc }: { inc: Incident }) {
           <div className="mb-5 flex flex-wrap items-center gap-3">
             <Button variant="primary" onClick={toggle} aria-label={playing ? "Pause" : "Play"} className="w-9 px-0">{playing ? <Pause className="size-4" /> : <Play className="size-4" />}</Button>
             <Button variant="ghost" onClick={() => { setT(t0); setPlaying(true); }} aria-label="Restart" className="w-9 px-0"><RotateCcw className="size-3.5" /></Button>
-            <span className="font-mono text-[13px] tabular text-fg">{time(new Date(t), { hour: "2-digit", minute: "2-digit", second: "2-digit" })} UTC</span>
+            <span className="font-mono text-[13px] tabular text-fg">{time(new Date(t), { hour: "2-digit", minute: "2-digit", second: "2-digit" })}{tzSuffix()}</span>
             <span className="text-[12px] text-fg-3">{Math.max(0, Math.round((t - t0) / 60000))} / {Math.round((t1 - t0) / 60000)} min</span>
             <div className="ml-auto flex items-center gap-3">
               <span className="hidden items-center gap-1 text-[11.5px] text-fg-3 lg:flex"><Kbd>space</Kbd> play <Kbd>←</Kbd><Kbd>→</Kbd> 1 min</span>

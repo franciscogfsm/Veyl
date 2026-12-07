@@ -45,6 +45,7 @@ func (m *Manager) InstallSensors(ctx context.Context, projectID, actor string, f
 		}
 	}
 	plan := sensor.Compile(limit, other, reserve, families)
+	plan.AddTrap(projectID)
 	res := SensorResult{Plan: plan}
 	want := map[string]bool{}
 	for _, cr := range plan.Rules {

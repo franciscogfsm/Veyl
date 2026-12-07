@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, LogIn, Server, TriangleAlert } from "lucide-react";
+import { ArrowLeft, LogIn, Server, TriangleAlert } from "@/components/brand/icons";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";

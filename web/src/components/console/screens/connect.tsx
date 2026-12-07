@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, KeyRound, Lock, Plug, ShieldCheck } from "lucide-react";
+import { Check, KeyRound, Lock, Plug, ShieldCheck } from "@/components/brand/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
