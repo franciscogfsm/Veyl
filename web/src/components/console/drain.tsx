@@ -68,7 +68,7 @@ export function DrainCard() {
           <Badge tone="outline">Vercel Pro · about $0.50 per million requests</Badge>
         </div>
         <p className="mt-1.5 max-w-2xl text-[12.5px] leading-relaxed text-fg-3">
-          Vercel&apos;s firewall API leaves out log-only matches, so without this Veyl misses most of what its sensors catch. A Log Drain streams your request logs to Veyl. Veyl keeps only the requests a firewall rule matched: IP, time, method, path without the query string, status and user agent. Everything else is dropped, including all messages, headers and bodies. Nothing changes on your site, and nothing is blocked.
+          Vercel&apos;s firewall API leaves out log-only matches, so without this Veyl misses most of what its sensors catch. A Log Drain streams your request logs to Veyl. Veyl keeps only the requests a firewall rule or a Veyl sensor matched: IP, time, method, path without the query string, status and user agent. Everything else is dropped, including all messages, headers and bodies. Nothing changes on your site, and nothing is blocked.
         </p>
         <ul className="mt-3 grid gap-1 text-[12px] text-fg-3">
           <li><span className="text-fg-2">One click.</span> Veyl creates the drain in your Vercel team.</li>

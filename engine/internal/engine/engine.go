@@ -450,7 +450,7 @@ func (e *Engine) IngestDrain(ctx context.Context, id string, logs []telemetry.Dr
 	r.mu.Lock()
 	rec, idx := r.rec, r.idx
 	r.mu.Unlock()
-	obs := r.norm.Drain(rec.ID, rec.ProviderProjectID, logs, idx)
+	obs := r.norm.Drain(rec.ID, rec.ProviderProjectID, sensor.TrapPath(rec.ID), logs, idx)
 	e.process(ctx, r, rec, obs, now)
 	r.mu.Lock()
 	defer r.mu.Unlock()

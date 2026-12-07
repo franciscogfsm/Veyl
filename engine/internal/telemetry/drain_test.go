@@ -12,13 +12,30 @@ func TestDrain(t *testing.T) {
 not json
 {"id":"3","projectId":"p","requestId":"r2","proxy":{"timestamp":3000,"host":"h","clientIp":"1.2.3.4","wafAction":"log","wafRuleId":"rule_s"}}
 {"id":"4","projectId":"p","requestId":"r4","proxy":{"timestamp":2000,"host":"h","clientIp":"5.6.7.8","wafAction":"challenge"}}`)
-	logs, lines := ParseDrain(append(nd, "\n{\"id\":\"5\",\"projectId\":\"p\",\"proxy\":{\"clientIp\":\"9.9.9.9\"}}\n"...))
-	if len(logs) != 4 || lines != 6 {
-		t.Fatalf("parsed %d tagged of %d lines", len(logs), lines)
+	nd = append(nd, `
+{"id":"5","projectId":"p","requestId":"r5","proxy":{"timestamp":4000,"method":"GET","host":"h","path":"/","statusCode":200,"clientIp":"9.9.9.9"}}
+{"id":"6","projectId":"p","requestId":"r6","proxy":{"timestamp":4000,"method":"GET","host":"h","path":"/wp-login.php","statusCode":404,"clientIp":"9.9.9.9","userAgent":["Mozilla/5.0"]}}
+{"id":"7","projectId":"p","requestId":"r7","proxy":{"timestamp":4000,"method":"GET","host":"h","path":"/?id=1%27%20OR%20%271%27%3D%271&token=secret","statusCode":200,"clientIp":"9.9.9.9"}}
+{"id":"8","projectId":"p","requestId":"r8","proxy":{"timestamp":4000,"method":"GET","host":"h","path":"/.env","statusCode":403,"clientIp":"9.9.9.9","wafAction":"deny","wafRuleId":"rule_g"}}
+{"id":"9","projectId":"p","requestId":"r9","message":"stdout line, no request"}
+`...)
+	logs, lines := ParseDrain(nd)
+	if len(logs) != 8 || lines != 10 {
+		t.Fatalf("parsed %d request lines of %d", len(logs), lines)
 	}
-	obs := NewNormalizer(100).Drain("veyl", "p", logs, RuleIndex{"rule_s": "veyl:sensor:secrets"})
-	if len(obs) != 2 {
-		t.Fatalf("want 2 groups, got %+v", obs)
+	obs := NewNormalizer(100).Drain("veyl", "p", "", logs, RuleIndex{"rule_s": "veyl:sensor:secrets", "rule_g": "veyl:guard:secrets"})
+	if len(obs) != 5 {
+		t.Fatalf("want 5 groups, got %+v", obs)
+	}
+	admin, sqli, env := obs[2], obs[3], obs[4]
+	if admin.Family != "admin_probe" || admin.Outcome != model.OutcomeLogged || admin.Path != "/wp-login.php" || admin.Status != 404 || admin.UserAgent != "Mozilla/5.0" {
+		t.Fatalf("untagged admin probe must match locally: %+v", admin)
+	}
+	if sqli.Family != "exploit_payload" || sqli.Path != "/" {
+		t.Fatalf("payload in the query, query string not kept: %+v", sqli)
+	}
+	if env.Kind != model.KindSensor || env.Family != "secrets" || env.Outcome != model.OutcomeDenied {
+		t.Fatalf("guard-denied secret keeps the family and the deny: %+v", env)
 	}
 	s, sys := obs[0], obs[1]
 	if s.Kind != model.KindSensor || s.Family != "secrets" || s.Count != 2 || s.Outcome != model.OutcomeLogged ||

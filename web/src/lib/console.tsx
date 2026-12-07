@@ -234,20 +234,30 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
   }, [load]);
 
-  // Live Activity over Server-Sent Events.
+  // Live Activity over Server-Sent Events. Every event also refreshes the rest of the console
+  // (incidents, delta, counters), so nothing needs a reload: soon after an incident, at most
+  // every 3 seconds while requests stream in.
   useEffect(() => {
     let es: EventSource | undefined;
     let closed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let last = 0;
+    const soon = (ms: number) => {
+      if (timer) return;
+      timer = setTimeout(() => { timer = undefined; last = Date.now(); void load(); }, Math.max(ms, 3000 - (Date.now() - last)));
+    };
     getToken().then((tok) => {
       if (closed || !tok) return;
       es = new EventSource(`${API}/api/v1/live?access_token=${encodeURIComponent(tok)}`);
       es.addEventListener("observation", (e) => {
         const ev = JSON.parse((e as MessageEvent).data) as { obs: Observation };
         setFeed((f) => [...f.slice(-499), ev.obs]);
+        soon(1000);
       });
+      es.addEventListener("incident", () => soon(300));
     });
-    return () => { closed = true; es?.close(); };
-  }, []);
+    return () => { closed = true; es?.close(); if (timer) clearTimeout(timer); };
+  }, [load]);
 
   const run = useCallback(async (title: string, fn: () => Promise<unknown>) => {
     try {

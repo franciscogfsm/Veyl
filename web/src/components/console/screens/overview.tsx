@@ -96,7 +96,7 @@ export function Overview() {
               {c.trap && c.project.write_connection_id && <TextLink href={c.base + "/policies"}>Set up the robots.txt trap</TextLink>}
             </div>
             <p className="text-[12px] leading-relaxed text-fg-3">{h?.drain?.status === "enabled"
-              ? "From the Log Drain, Veyl keeps only requests a firewall rule matched: IP, time, method, path without the query string, status and user agent. All other requests, messages, headers and bodies are dropped. Veyl is not in your request path."
+              ? "From the Log Drain, Veyl keeps only requests a firewall rule or a Veyl sensor matched: IP, time, method, path without the query string, status and user agent. All other requests, messages, headers and bodies are dropped. Veyl is not in your request path."
               : "Veyl reads policy-level aggregates from the Vercel Firewall API. It never sees request bodies, headers or cookies, and it is not in your request path."}</p>
           </div>
         </Panel>
