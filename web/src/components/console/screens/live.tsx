@@ -3,7 +3,7 @@
 import { Crosshair, Radio } from "@/components/brand/icons";
 import { AreaChart, Legend } from "@/components/charts/charts";
 import { Loading, PageHeader, activitySeries } from "@/components/console/common";
-import { ExposedAlert, StatusChip, exposedFrom, servedSecret } from "@/components/console/requests";
+import { StatusChip } from "@/components/console/requests";
 import { Badge, Empty, Glass, Panel, Stat, cx } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
 import { fam, kindLabel, outcomeLabel, time, tzSuffix } from "@/lib/format";
@@ -26,7 +26,6 @@ export function Live() {
         description={c.kind === "demo" ? "Replaying the synthetic scenario at 1 minute every 1.4 seconds. Each row is a provider aggregate (one source, one policy, one window), not an individual request." : drain ? "Streaming from your Log Drain: every request a firewall rule or Veyl sensor matched, seconds after Vercel serves it. Query strings, headers and bodies are never kept." : "Streaming normalized provider aggregates as the engine ingests them. Each row covers one source, one policy and one window, not an individual request."}
         eyebrow={<span className="inline-flex items-center gap-2 text-[12px] text-fg-3"><span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-steel opacity-60" /><span className="relative inline-flex size-2 rounded-full bg-steel" /></span>{c.kind === "demo" ? `Scenario time ${time(c.now)}${tzSuffix()}` : drain ? "Connected · Log Drain" : "Connected"}</span>}
       />
-      {exposedFrom(c.feed).length > 0 && <div className="mb-4"><ExposedAlert items={exposedFrom(c.feed)} /></div>}
       <div className="grid gap-4 sm:grid-cols-3">
         <Glass className="p-4 sm:p-5"><Stat label="Mitigated by Vercel · last 5 min" value={sum((k, o) => k !== "sensor" && ["denied", "challenged", "rate_limited"].includes(o))} tone="vercel" /></Glass>
         <Glass className="p-4 sm:p-5"><Stat label="Allowed, sensor-matched · last 5 min" value={sum((k) => k === "sensor")} tone="veyl" /></Glass>
@@ -43,7 +42,7 @@ export function Live() {
                   return (
                     <li
                       key={`${o.ruleId}-${o.source}-${o.start}-${o.end}-${o.count}`}
-                      className={cx("row-in grid grid-cols-[60px_1fr_auto] items-center sm:grid-cols-[64px_120px_1fr_auto] gap-3 rounded-lg px-2 py-2 text-[12.5px]", servedSecret(o) && "bg-ember/5")}
+                      className="row-in grid grid-cols-[60px_1fr_auto] items-center sm:grid-cols-[64px_120px_1fr_auto] gap-3 rounded-lg px-2 py-2 text-[12.5px]"
                     >
                       <span className="font-mono text-[11px] text-fg-3">{time(o.end, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
                       <span className="hidden truncate font-mono text-[12px] text-fg-2 sm:block">{o.source}</span>

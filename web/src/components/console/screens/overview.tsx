@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useState } from "react";
 import { AreaChart, DeltaFlow, Legend } from "@/components/charts/charts";
 import { ConfBadge, DeltaBadge, Loading, PageHeader, TextLink, activitySeries } from "@/components/console/common";
-import { ExposedAlert, exposedFrom } from "@/components/console/requests";
 import { TrafficPanel } from "@/components/console/traffic";
 import { Button, ButtonLink, Glass, Panel, Stat } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
@@ -48,7 +47,6 @@ export function Overview() {
   const top = c.incidents.filter((i) => i.confidence !== "none").slice(0, 5);
   const replay = c.incidents.find((i) => i.confidence === "high" && i.delta === "partially_mitigated") ?? c.incidents.find((i) => i.confidence === "high");
   const h = c.health;
-  const exposed = exposedFrom(c.feed, c.incidents.flatMap((i) => i.requests ?? []));
   return (
     <>
       <PageHeader
@@ -59,7 +57,6 @@ export function Overview() {
           {replay && <ButtonLink href={`${c.base}/replay/${replay.id}`} variant="ghost"><Play className="size-4" /> Replay latest attack</ButtonLink>}
         </>}
       />
-      {exposed.length > 0 && <div className="mb-4"><ExposedAlert items={exposed} /></div>}
       <div className="grid grid-cols-2 gap-x-5 gap-y-3 border-t border-line py-3 [--stat-value-size:22px] xl:grid-cols-4 xl:[--stat-value-size:24px] [&_[data-stat]>p:first-child]:text-[13px]">
         <Stat label="Missed by firewall" value={Math.max(0, d.additionalIncidents)} tone="veyl" />
         <Stat label="Vercel mitigations" value={d.firewall.systemMitigated + d.firewall.customerMitigated} />

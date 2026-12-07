@@ -4,7 +4,7 @@ import { Pause, Play, RotateCcw } from "@/components/brand/icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ConfidenceDial } from "@/components/charts/charts";
-import { StatusChip, servedSecret } from "@/components/console/requests";
+import { StatusChip } from "@/components/console/requests";
 import { Button, Glass, Segmented, cx } from "@/components/ui/primitives";
 import { n, time, tzSuffix } from "@/lib/format";
 import type { Confidence, Incident, RequestSample, TimelineEntry } from "@/lib/types";
@@ -163,7 +163,7 @@ function offset(t: number) {
 function RequestRow({ r, t }: { r: RequestSample; t: number }) {
   const blocked = mitigating(r.outcome);
   return (
-    <div className={cx("grid grid-cols-[52px_1fr_auto] items-center gap-3 rounded-lg px-2 py-1.5 text-[12.5px] sm:grid-cols-[52px_minmax(0,1.1fr)_minmax(0,1fr)_auto]", servedSecret(r) && "bg-ember/5")}>
+    <div className="grid grid-cols-[52px_1fr_auto] items-center gap-3 rounded-lg px-2 py-1.5 text-[12.5px] sm:grid-cols-[52px_minmax(0,1.1fr)_minmax(0,1fr)_auto]">
       <span className="tabular font-mono text-[11px] text-fg-3">{offset(t)}</span>
       <span className="min-w-0 truncate"><span className="mr-1.5 font-mono text-[11px] text-fg-3">{r.method}</span><span className="font-mono text-fg">{r.path}</span>{r.count > 1 && <span className="ml-1.5 text-fg-3">×{r.count}</span>}</span>
       <span className="hidden min-w-0 truncate text-fg-2 sm:block">{r.family ? plain[r.family] ?? r.family : ""}</span>
