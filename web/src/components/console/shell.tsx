@@ -190,7 +190,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         )}
         <main className="min-w-0 flex-1 px-4 pt-4 pb-[calc(88px+env(safe-area-inset-bottom,0px))] lg:px-6 lg:pb-6">
-          <div className="mx-auto w-full max-w-[1800px]">
+          <div className="mx-auto w-full max-w-[2200px]">
             {section && section.tabs.length > 1 && (
               <div role="tablist" aria-label={section.label} className="-mx-4 mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
                 {section.tabs.map((t) => {

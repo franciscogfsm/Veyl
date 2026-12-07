@@ -30,12 +30,12 @@ export function Shadow() {
         <Glass className="p-4 sm:p-5"><Stat label="Reviewed" value={reviewed.length} hint={`${c.incidents.length - reviewed.length} unreviewed`} /></Glass>
         <Glass className="p-4 sm:p-5"><Stat label="Reviewed false positives" value={fp} tone={fp ? "high" : undefined} hint={d.precision === null ? "Precision shown after 20 reviews" : `Precision ${Math.round(d.precision * 100)}%`} /></Glass>
       </div>
-      <div className="mt-4 grid items-start gap-4 xl:grid-cols-12">
-      <Panel className="xl:col-span-8" title="Hypothetical decisions" sub="Each row was computed by the engine at the time shown. Your firewall's outcome is shown next to it, so redundant actions are visible.">
+      <div className="mt-4 grid items-start gap-4 2xl:grid-cols-12">
+      <Panel className="2xl:col-span-8" title="Hypothetical decisions" sub="Each row was computed by the engine at the time shown. Your firewall's outcome is shown next to it, so redundant actions are visible.">
         {decisions.length === 0 ? (
           <Empty icon={<Eye className="size-5" />} title="No decisions yet" body="Veyl records a Shadow decision only when a source reaches high confidence from independent evidence and the firewall let its activity through." />
         ) : (
-          <div className="-mx-5 overflow-x-auto">
+          <div className="-mx-4 overflow-x-auto sm:-mx-5">
             <table className="w-full min-w-[860px] text-[13px]">
               <thead>
                 <tr className="text-left text-[11px] tracking-[0.08em] text-fg-3 uppercase">
@@ -63,7 +63,7 @@ export function Shadow() {
           </div>
         )}
       </Panel>
-      <div className="grid gap-4 lg:grid-cols-2 xl:col-span-4 xl:grid-cols-1">
+      <div className="grid gap-4 lg:grid-cols-2 2xl:col-span-4 2xl:grid-cols-1">
         <Panel title="Native log-only evaluation" sub="Sensors are Vercel custom rules with the log action. They never change how a request is handled.">
           <p className="text-[13px] leading-relaxed text-fg-2">Every promotable sensor is also a dry run of a blocking rule. If Shadow Mode shows that a family only ever matched malicious sources, you can promote it to a native guard. Vercel then denies matching requests and blocks the source for a fixed period with a persistent action, and the block expires on its own even if Veyl is offline.</p>
           <ButtonLink href={c.base + "/policies"} className="mt-3">See guard readiness</ButtonLink>

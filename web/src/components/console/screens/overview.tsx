@@ -66,18 +66,18 @@ export function Overview() {
         <Glass className="p-4 sm:p-5"><Stat label="Shadow decisions" value={d.shadowWouldMitigate} hint={`≥ ${n(d.shadowAllowedAfter)} matched requests allowed after Veyl would have blocked`} /></Glass>
         <Glass className="p-4 sm:p-5"><Stat label="Open incidents" value={c.incidents.filter((i) => i.status === "open").length} hint={`${c.incidents.filter((i) => i.confidence === "high").length} high confidence`} /></Glass>
       </div>
-      <div className="mt-4 grid gap-4 xl:grid-cols-12">
-        <Panel className="xl:col-span-5" title="Protection Delta" sub="Suspicious sources, by what happened to them" action={<TextLink href={c.base + "/delta"}>Details</TextLink>}>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2 2xl:grid-cols-12">
+        <Panel className="2xl:col-span-5" title="Protection Delta" sub="Suspicious sources, by what happened to them" action={<TextLink href={c.base + "/delta"}>Details</TextLink>}>
           <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={180} />
         </Panel>
-        <Panel className="xl:col-span-4" title="Activity" sub="Matched requests per minute" action={<Legend items={[{ label: "Mitigated by Vercel", color: "var(--data-vercel)" }, { label: "Observed by sensors", color: "var(--data-veyl)" }]} />}>
+        <Panel className="2xl:col-span-4" title="Activity" sub="Matched requests per minute" action={<Legend items={[{ label: "Mitigated by Vercel", color: "var(--data-vercel)" }, { label: "Observed by sensors", color: "var(--data-veyl)" }]} />}>
           {s.labels.length > 1 ? (
             <AreaChart labels={s.labels} series={[{ key: "m", label: "Mitigated", color: "var(--data-vercel)", values: s.mitigated }, { key: "o", label: "Observed", color: "var(--data-veyl)", values: s.observed }]} height={180} />
           ) : (
             <p className="py-14 text-center text-[13px] text-fg-3">Waiting for the first telemetry window. Vercel publishes it about a minute after the requests.</p>
           )}
         </Panel>
-        <div className="grid content-start gap-4 md:grid-cols-2 xl:col-span-3 xl:row-span-2 xl:grid-cols-1">
+        <div className="grid content-start gap-4 md:grid-cols-2 lg:grid-cols-1 2xl:col-span-3 2xl:row-span-2">
           <DrainCard />
         <Panel title="Coverage" sub="What Veyl can and cannot see on this project">
           <div className="space-y-4 text-[13px]">
@@ -101,7 +101,7 @@ export function Overview() {
           </div>
         </Panel>
         </div>
-        <Panel className="xl:col-span-9" title="Incidents" sub="Deduplicated per source, explained, never auto-blocked in Shadow Mode" action={<TextLink href={c.base + "/incidents"}>All incidents</TextLink>}>
+        <Panel className="2xl:col-span-9" title="Incidents" sub="Deduplicated per source, explained, never auto-blocked in Shadow Mode" action={<TextLink href={c.base + "/incidents"}>All incidents</TextLink>}>
           {top.length === 0 && <p className="py-8 text-center text-[13px] leading-relaxed text-fg-3">No suspicious sources yet. When Veyl finds one, it appears here with the evidence and the reason.</p>}
           <ul className="-mx-2 divide-y divide-line">
             {top.map((i) => (

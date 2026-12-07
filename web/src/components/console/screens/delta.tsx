@@ -48,7 +48,7 @@ export function Delta() {
           <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={200} />
         </Panel>
         <Panel className="xl:col-span-5" title="Request attribution" sub="Requests that matched a firewall policy or a Veyl sensor">
-          <table className="w-full text-[13px]">
+          <table className="w-full table-fixed text-[13px]">
             <tbody className="divide-y divide-line">
               {rows.map(([k, v, why]) => (
                 <tr key={k} title={why}>
@@ -56,7 +56,7 @@ export function Delta() {
                     <p className="text-fg">{k}</p>
                     <p className="truncate text-[11.5px] text-fg-3">{why}</p>
                   </td>
-                  <td className="tabular py-2 text-right text-[14px] font-medium"><Num value={v} /></td>
+                  <td className="tabular w-20 py-2 text-right text-[14px] font-medium"><Num value={v} /></td>
                 </tr>
               ))}
             </tbody>

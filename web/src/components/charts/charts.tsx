@@ -205,8 +205,8 @@ export function DeltaFlow({ total, totalLabel, flows, height = 240 }: { total: n
     );
   }
   return (
-    <div role="img" aria-label={label}>
-      <div className="sm:hidden">
+    <div role="img" aria-label={label} className="@container">
+      <div className="@lg:hidden">
         {totalBlock}
         <div className="mt-4 flex h-2 gap-0.5 overflow-hidden rounded-full">
           {visible.map((f) => <motion.div key={f.key} className="h-full rounded-full" style={{ background: f.color }} initial={{ flexGrow: 0 }} animate={{ flexGrow: f.value }} transition={{ type: "spring", stiffness: 80, damping: 20 }} />)}
@@ -220,8 +220,8 @@ export function DeltaFlow({ total, totalLabel, flows, height = 240 }: { total: n
           ))}
         </ul>
       </div>
-      <div className="hidden items-stretch gap-5 sm:flex" style={{ height: H }}>
-        <div className="flex w-24 shrink-0 flex-col justify-center">{totalBlock}</div>
+      <div className="hidden items-stretch gap-4 @lg:flex @2xl:gap-5" style={{ height: H }}>
+        <div className="flex w-20 shrink-0 flex-col justify-center @2xl:w-24">{totalBlock}</div>
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block min-w-0 flex-1" style={{ height: H }} aria-hidden>
           <defs>
             {bands.map((b) => (
@@ -250,7 +250,7 @@ export function DeltaFlow({ total, totalLabel, flows, height = 240 }: { total: n
             })}
           </g>
         </svg>
-        <ul className="relative w-56 shrink-0 lg:w-64">
+        <ul className="relative w-44 shrink-0 @2xl:w-56 @4xl:w-64">
           {bands.map((b, i) => (
             <motion.li key={b.key} className="absolute inset-x-0 -translate-y-1/2" style={{ top: b.ly - shift }} initial={reduce ? false : { opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.5 + i * 0.1, type: "spring", stiffness: 200, damping: 24 }}>
               {row(b)}
