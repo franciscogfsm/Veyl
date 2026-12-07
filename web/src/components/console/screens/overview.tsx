@@ -47,6 +47,7 @@ export function Overview() {
   const top = c.incidents.filter((i) => i.confidence !== "none").slice(0, 5);
   const replay = c.incidents.find((i) => i.confidence === "high" && i.delta === "partially_mitigated") ?? c.incidents.find((i) => i.confidence === "high");
   const h = c.health;
+  const blocked = new Set(c.mitigations.filter((m) => m.status === "applied" || m.status === "approved").map((m) => m.source)).size;
   return (
     <>
       <PageHeader
@@ -57,11 +58,12 @@ export function Overview() {
           {replay && <ButtonLink href={`${c.base}/replay/${replay.id}`} variant="ghost"><Play className="size-4" /> Replay latest attack</ButtonLink>}
         </>}
       />
-      <div className="grid grid-cols-2 gap-x-5 gap-y-3 border-t border-line py-3 [--stat-value-size:22px] xl:grid-cols-4 xl:[--stat-value-size:24px] [&_[data-stat]>p:first-child]:text-[13px]">
+      <div className="grid grid-cols-2 gap-x-5 gap-y-3 border-t border-line py-3 [--stat-value-size:22px] sm:grid-cols-3 xl:grid-cols-5 xl:[--stat-value-size:24px] [&_[data-stat]>p:first-child]:text-[13px]">
+        <Stat label="Blocked by Veyl" value={blocked} tone="high" />
+        <Stat label="Flagged by Veyl" value={c.incidents.filter((i) => i.status === "open" && i.confidence !== "none").length} tone="veyl" />
         <Stat label="Missed by firewall" value={Math.max(0, d.additionalIncidents)} tone="veyl" />
         <Stat label="Vercel mitigations" value={d.firewall.systemMitigated + d.firewall.customerMitigated} />
         <Stat label="Shadow decisions" value={d.shadowWouldMitigate} />
-        <Stat label="Open incidents" value={c.incidents.filter((i) => i.status === "open").length} />
       </div>
       <div className="mt-2 grid items-start gap-x-8 gap-y-4 lg:grid-cols-2 [&_[data-panel-header]_h2]:text-[15px] [&_[data-panel-header]_p]:text-[13px]">
         <Panel title="Protection Delta" sub="Suspicious sources, by what happened to them" action={<TextLink href={c.base + "/delta"}>Details</TextLink>}>
