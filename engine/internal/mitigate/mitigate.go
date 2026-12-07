@@ -199,18 +199,48 @@ func (m *Manager) Consider(ctx context.Context, inc model.Incident) (*model.Miti
 		m.mu.Unlock()
 		return nil, nil
 	}
+	return m.propose(ctx, p, inc, "engine", inc.RecommendWhy, p.policy.Mode == model.ModeEnforce)
+}
+
+// Block is a person's explicit call on one incident: any mode, any confidence. It still goes
+// through the allowlist, crawler, capacity and rate guards, and expires after the policy TTL.
+func (m *Manager) Block(ctx context.Context, inc model.Incident, actor string) (*model.Mitigation, error) {
+	m.mu.Lock()
+	p := m.projects[inc.ProjectID]
+	switch {
+	case p == nil:
+		m.mu.Unlock()
+		return nil, ErrNotFound
+	case !p.canWrite:
+		m.mu.Unlock()
+		return nil, ErrNoWrite
+	case p.policy.Killed:
+		m.mu.Unlock()
+		return nil, ErrKilled
+	}
+	return m.propose(ctx, p, inc, actor, "Blocked by hand from the incident by "+actor+".", true)
+}
+
+// propose records one mitigation for the incident's source and applies it when apply is set.
+// Called with m.mu held; it unlocks.
+func (m *Manager) propose(ctx context.Context, p *project, inc model.Incident, actor, reason string, apply bool) (*model.Mitigation, error) {
 	for _, x := range m.mits { // idempotent: one live mitigation per source per project
 		if x.ProjectID == inc.ProjectID && x.Source == inc.Source &&
 			(x.Status == model.MitProposed || x.Status == model.MitApproved || x.Status == model.MitApplied) {
+			id, pending := x.ID, x.Status == model.MitProposed
 			m.mu.Unlock()
+			if pending && actor != "engine" { // a person blocking what is waiting for approval approves it
+				mit, _ := m.Get(id)
+				return &mit, m.Approve(ctx, id, actor)
+			}
 			return nil, nil
 		}
 	}
 	now := m.Now()
 	mit := &model.Mitigation{
 		ID: "mit_" + randID(), TenantID: inc.TenantID, ProjectID: inc.ProjectID, IncidentID: inc.ID, Source: inc.Source,
-		Action: "deny", Mechanism: "ip_list_rule", Status: model.MitProposed, Reason: inc.RecommendWhy,
-		CreatedAt: now, ExpiresAt: now.Add(p.policy.TTL), Actor: "engine",
+		Action: "deny", Mechanism: "ip_list_rule", Status: model.MitProposed, Reason: reason,
+		CreatedAt: now, ExpiresAt: now.Add(p.policy.TTL), Actor: actor,
 	}
 	if err := validSource(inc.Source); err != nil {
 		mit.Status, mit.Reason = model.MitSuppressed, "Refused: "+err.Error()
@@ -220,12 +250,18 @@ func (m *Manager) Consider(ctx context.Context, inc model.Incident) (*model.Miti
 		mit.Status, mit.Reason = model.MitSuppressed, "Refused: verified crawler ("+name+")"
 	}
 	m.mits[mit.ID] = mit
-	mode := p.policy.Mode
 	m.mu.Unlock()
 	m.changed(*mit)
-	m.log(mit.TenantID, mit.ProjectID, "engine", "mitigation."+string(mit.Status), map[string]string{"id": mit.ID, "incident": inc.ID, "reason": mit.Reason})
-	if mit.Status == model.MitProposed && mode == model.ModeEnforce {
-		return mit, m.Approve(ctx, mit.ID, "engine:auto")
+	m.log(mit.TenantID, mit.ProjectID, actor, "mitigation."+string(mit.Status), map[string]string{"id": mit.ID, "incident": inc.ID, "reason": mit.Reason})
+	if mit.Status == model.MitSuppressed && actor != "engine" {
+		return mit, errors.New(mit.Reason)
+	}
+	if mit.Status == model.MitProposed && apply {
+		by := actor
+		if actor == "engine" {
+			by = "engine:auto"
+		}
+		return mit, m.Approve(ctx, mit.ID, by)
 	}
 	return mit, nil
 }

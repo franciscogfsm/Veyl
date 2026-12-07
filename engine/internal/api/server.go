@@ -125,6 +125,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/incidents", auth(s.listIncidents))
 	mux.HandleFunc("GET /api/v1/incidents/{id}", auth(s.getIncident))
 	mux.HandleFunc("POST /api/v1/incidents/{id}/label", auth(s.label))
+	mux.HandleFunc("POST /api/v1/incidents/{id}/block", auth(s.blockIncident))
 	mux.HandleFunc("POST /api/v1/incidents/{id}/explain", auth(s.explainIncident))
 	mux.HandleFunc("GET /api/v1/ai", auth(s.aiSettings))
 	mux.HandleFunc("PUT /api/v1/ai", auth(s.setAI))
@@ -611,6 +612,26 @@ func (s *Server) label(w http.ResponseWriter, r *http.Request, p principal) {
 	_ = s.Store.PutIncident(updated)
 	s.auditLog(p, i.ProjectID, "incident.labelled", map[string]string{"incident": i.ID, "label": string(body.Label)})
 	writeJSON(w, 200, updated)
+}
+
+// blockIncident denies the incident's source for one TTL, in any mode, on a person's say-so.
+func (s *Server) blockIncident(w http.ResponseWriter, r *http.Request, p principal) {
+	i, ok := s.findIncident(p, r.PathValue("id"))
+	if !ok {
+		writeErr(w, 404, "incident not found")
+		return
+	}
+	m, err := s.Eng.Mit.Block(r.Context(), i, p.user)
+	switch {
+	case m != nil && m.Status == model.MitSuppressed:
+		writeErr(w, 409, m.Reason)
+	case err != nil:
+		writeErr(w, statusFor(err), err.Error())
+	case m == nil:
+		writeErr(w, 409, "this source is already blocked")
+	default:
+		writeJSON(w, 200, m)
+	}
 }
 
 func (s *Server) listMitigations(w http.ResponseWriter, r *http.Request, p principal) {

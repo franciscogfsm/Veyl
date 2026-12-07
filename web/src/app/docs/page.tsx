@@ -124,6 +124,7 @@ POST   /api/v1/projects/{id}/killswitch    disable all Veyl blocking
 GET    /api/v1/incidents[?confidence=&delta=]
 GET    /api/v1/incidents/{id}              evidence + timeline
 POST   /api/v1/incidents/{id}/label        malicious | legitimate | uncertain
+POST   /api/v1/incidents/{id}/block        deny the source for 1h, any mode
 GET    /api/v1/delta                       Protection Delta report
 POST   /api/v1/mitigations/{id}/approve|reject|rollback
 GET    /api/v1/audit, /api/v1/audit/verify

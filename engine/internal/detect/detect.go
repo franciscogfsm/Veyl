@@ -61,6 +61,8 @@ type sourceState struct {
 // a broken client retries those in a loop without guessing anything.
 var loginPath = regexp.MustCompile(`(^|/)(login|log-in|signin|sign-in|sign_in|sessions|authenticate|wp-login\.php|xmlrpc\.php)(/|\.|$)|/callback/credentials$`)
 
+var calibration = regexp.MustCompile(`(?i)(non-?existent|does-?not-?exist|doesnt-?exist|should-?not-?exist|not-?a-?real-?(page|path))`)
+
 func medianGap(ts []time.Time) time.Duration {
 	if len(ts) < 2 {
 		return 0
@@ -667,6 +669,38 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 		})
 	}
 
+	// Machine pace: tooling fires request after request at a steady rhythm; a person's page views
+	// arrive as bursts (document, chunks, fonts) separated by reading pauses, a gap variation near or above 1.
+	if nPrecise > 0 && !loneLookalike {
+		var ts []time.Time
+		for _, r := range s.samples {
+			if r.At.After(since) {
+				ts = append(ts, r.At)
+			}
+		}
+		if cv, gap := cadenceCV(ts), medianGap(ts); len(ts) >= 20 && cv < 0.6 && gap <= 10*time.Second {
+			sigs = append(sigs, model.Signal{
+				ID: "machine_pace", Class: "behaviour", Weight: 12,
+				Observed:    fmt.Sprintf("%d requests at a steady rhythm, %s apart (gap variation %.2f), alongside the probes.", len(ts), gap.Round(100*time.Millisecond), cv),
+				Why:         "Browsers load a page as a burst of files, then wait while the person reads. A script or agent walking a list keeps an even pace.",
+				Uncertainty: "A crawler also keeps an even pace; crawl-pattern caps still apply. Never decisive on its own.",
+			})
+		}
+	}
+	// Calibration: before a wordlist, scanners and agents request a path that cannot exist to learn
+	// how the site answers misses. Only literal "does not exist" words count: nobody types them.
+	for _, r := range s.samples {
+		if r.Status == 404 && r.At.After(since) && calibration.MatchString(r.Path) {
+			sigs = append(sigs, model.Signal{
+				ID: "calibration", Class: "behaviour", Weight: 10,
+				Observed:    fmt.Sprintf("Requested %s, a path built to not exist.", r.Path),
+				Why:         "Tools probe a deliberately missing path first to calibrate what a miss looks like (wildcard detection) before brute-forcing.",
+				Uncertainty: "A developer testing their own 404 page can do this once. Weak on its own.",
+			})
+			break
+		}
+	}
+
 	// --- correlation ---
 	// Swarm timing: sub-agents on separate proxies each take one vulnerability class, so their
 	// family sets don't overlap. New sources starting dense high-precision probing together do.
@@ -784,6 +818,15 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 		})
 	}
 
+	// A source already judged high here that comes back probing is the same attacker on a second visit.
+	if prev := lastHigh(s); prev != nil && s.last.Sub(prev.LastSeen) <= ReturnMemory && (nPrecise > 0 || fam[sensor.TrapFamily] > 0) {
+		sigs = append(sigs, model.Signal{
+			ID: "returning", Class: "history", Weight: 25,
+			Observed:    fmt.Sprintf("This source reached high confidence here %s earlier (score %.0f) and is probing again.", s.last.Sub(prev.LastSeen).Round(time.Minute), prev.Score),
+			Why:         "The earlier visit already carried independent evidence of an attack. Coming back to probe again continues it.",
+			Uncertainty: "A shared IP (office, mobile carrier) can carry a different person on the second visit.",
+		})
+	}
 	score, conf := scoreOf(sigs)
 	// A few search-term lookalikes and ordinary 404s, nothing else: a busy office NAT where someone
 	// searched "<script> tag" and twenty people mistyped URLs. Stays low, out of the Incidents list.
@@ -794,7 +837,7 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 	// or spam links. Behavioural evidence (reacting to blocks, password guessing) overrides.
 	// Payloads refused again and again override it from 5 payloads; 3-4 is a developer testing too.
 	// So does a scanner that names itself 10+ times: crawlers following links don't call themselves WPScan.
-	if conf.Rank() > model.ConfMedium.Rank() && len(probe) > 0 && fam["scanner_tooling"] < 10 && !hasAny(sigs, "adaptation", "persistence", "credential_attack", "accomplice", "api_enumeration", "trap") &&
+	if conf.Rank() > model.ConfMedium.Rank() && len(probe) > 0 && fam["scanner_tooling"] < 10 && !hasAny(sigs, "adaptation", "persistence", "credential_attack", "accomplice", "api_enumeration", "trap", "returning") &&
 		!(hasSignal(sigs, "auth_bypass") && fam["exploit_payload"] >= 5) {
 		var hits, top int64
 		for _, f := range probe {
@@ -895,6 +938,9 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 		inc.RecommendWhy = "Source is allowlisted or was labelled legitimate. No mitigation recommended."
 	} else {
 		inc.Recommend, inc.RecommendWhy = recommend(conf, inc.Delta)
+		if !inc.Recommend && conf == model.ConfHigh && inc.Delta == model.DeltaMitigatedByProvider && hasSignal(sigs, "returning") && lastHigh(s).Delta != model.DeltaMitigatedByProvider {
+			inc.Recommend, inc.RecommendWhy = true, "Returning attacker. Vercel stopped this visit, but part of the last one got through, so a block on the source still adds protection."
+		}
 	}
 	if inc.Confidence != prevConf {
 		appendTimeline(inc, model.TimelineEntry{Kind: model.TLScore, At: s.last, Score: score,
@@ -988,6 +1034,22 @@ func activitySpan(ev []evt, since time.Time) (int, time.Duration) {
 }
 
 // scoreOf caps the score and requires independent evidence for high confidence.
+// ReturnMemory is how long an earlier high-confidence incident lifts a returning source.
+const ReturnMemory = 24 * time.Hour
+
+// lastHigh is the most recent closed high-confidence incident from this source, if any.
+func lastHigh(s *sourceState) *model.Incident {
+	if s.incident != nil && s.incident.Status == "closed" && isHigh(s.incident) {
+		return s.incident
+	}
+	for i := len(s.past) - 1; i >= 0; i-- {
+		if isHigh(s.past[i]) {
+			return s.past[i]
+		}
+	}
+	return nil
+}
+
 func isHigh(i *model.Incident) bool { return i.Confidence == model.ConfHigh && i.Crawler == "" }
 
 // familyRate is a family's requests per minute between its first and last window.
@@ -1073,6 +1135,8 @@ func scoreOf(sigs []model.Signal) (float64, model.Confidence) {
 	case total >= 60 && len(classes) >= 3 && strong:
 		return total, model.ConfHigh
 	case total >= 60 && classes["content"] && hasAny(sigs, "repetition", "auth_bypass", "trap"): // repeated precise probing, payloads refused again and again, or probing after taking the bait
+		return total, model.ConfHigh
+	case total >= 60 && hasSignal(sigs, "returning"): // a recent high-confidence attacker back for more
 		return total, model.ConfHigh
 	case total >= 35 && hasSignal(sigs, "trap"):
 		return total, model.ConfMedium

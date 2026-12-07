@@ -1,6 +1,7 @@
 package internal_test
 
 import (
+	"fmt"
 	"github.com/franciscogfsm/Veyl/engine/internal/crawlers"
 	"slices"
 	"strings"
@@ -153,6 +154,35 @@ func TestKeyring(t *testing.T) {
 	pt, err := ring.Open(rot, "conn_1")
 	if err != nil || string(pt) != "vca_secret" {
 		t.Fatal("roundtrip failed")
+	}
+}
+
+func TestCalibrationAndPace(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	run := func(first string, gap time.Duration) map[string]bool {
+		e := detect.New(detect.DefaultConfig())
+		obs := []model.Observation{{ProjectID: "p", Source: "192.0.2.8", Kind: model.KindSensor, Family: "not_found", Outcome: model.OutcomeAllowed, Count: 1, Start: t0, End: t0, Method: "GET", Path: first, Status: 404}}
+		for i := 1; i <= 24; i++ { // a list walked at an even pace, with a few secret-file probes
+			at := t0.Add(time.Duration(i) * gap)
+			f, p := "not_found", fmt.Sprintf("/dir%d", i)
+			if i%6 == 0 {
+				f, p = "secrets", fmt.Sprintf("/.env.%d", i)
+			}
+			obs = append(obs, model.Observation{ProjectID: "p", Source: "192.0.2.8", Kind: model.KindSensor, Family: f, Outcome: model.OutcomeAllowed, Count: 1, Start: at, End: at, Method: "GET", Path: p, Status: 404})
+		}
+		got := map[string]bool{}
+		for _, inc := range e.Process("t", "p", obs, t0.Add(30*gap)) {
+			for _, s := range inc.Signals {
+				got[s.ID] = true
+			}
+		}
+		return got
+	}
+	if g := run("/zzz-nonexistent-xyz123", 2*time.Second); !g["calibration"] || !g["machine_pace"] {
+		t.Fatalf("calibration probe and steady pace must both be seen: %v", g)
+	}
+	if g := run("/pricng", 2*time.Second); g["calibration"] {
+		t.Fatal("an ordinary typo is not calibration")
 	}
 }
 

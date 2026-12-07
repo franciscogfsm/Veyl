@@ -2,6 +2,7 @@
 
 import { IncidentStory } from "@/components/console/assistant";
 import { RequestsPanel } from "@/components/console/requests";
+import { ConfirmButton } from "@/components/console/screens/respond";
 import { ArrowLeft, Flame, Play, Search } from "@/components/brand/icons";
 import Link from "next/link";
 import { go } from "@/components/console/shell";
@@ -205,6 +206,9 @@ export function Evidence({ id }: { id: string }) {
         actions={
           <>
             <LabelControl inc={inc} />
+            {!inc.crawler && !c.mitigations.some((m) => m.source === inc.source && (m.status === "applied" || m.status === "approved")) && (
+              <ConfirmButton label="Block for 1h" confirmLabel={`Block ${inc.source}`} onConfirm={() => c.actions.block(inc.id)} />
+            )}
             <ButtonLink href={`${c.base}/replay/${inc.id}`} variant="primary"><Play className="size-3.5" /> Attack Replay</ButtonLink>
           </>
         }
