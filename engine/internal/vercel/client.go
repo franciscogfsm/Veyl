@@ -353,6 +353,10 @@ func ParseTime(s string) (time.Time, bool) {
 	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
 		return t.UTC(), true
 	}
+	// The live events API sends "2026-12-07 02:27:59.144": a space, no zone, UTC.
+	if t, err := time.Parse("2006-01-02 15:04:05.999999999", s); err == nil {
+		return t, true
+	}
 	if ms, err := strconv.ParseInt(s, 10, 64); err == nil {
 		return time.UnixMilli(ms).UTC(), true
 	}
