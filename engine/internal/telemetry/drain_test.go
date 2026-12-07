@@ -43,8 +43,8 @@ not json
 	if sqli.Family != "exploit_payload" || sqli.Path != "/" {
 		t.Fatalf("payload in the query, query string not kept: %+v", sqli)
 	}
-	if env.Kind != model.KindSensor || env.Family != "secrets" || env.Outcome != model.OutcomeDenied {
-		t.Fatalf("guard-denied secret keeps the family and the deny: %+v", env)
+	if env.Kind != model.KindVeyl || env.Family != "secrets" || env.Outcome != model.OutcomeDenied {
+		t.Fatalf("a guard-denied secret stays credited to the guard, with its family for display: %+v", env)
 	}
 	s, sys := obs[0], obs[1]
 	if s.Kind != model.KindSensor || s.Family != "secrets" || s.Count != 2 || s.Outcome != model.OutcomeLogged ||
@@ -91,5 +91,14 @@ func TestTrafficWindow(t *testing.T) {
 	}
 	if l := m[59]; l.Requests != 2 || l.Visitors != 2 || l.Flagged != 1 || l.S4xx != 1 {
 		t.Fatalf("last minute: %+v", l)
+	}
+}
+
+// A flood Vercel challenged must count as mitigated by Vercel, never as sensor traffic that got through.
+func TestDrainCreditsTheFirewall(t *testing.T) {
+	logs, _ := ParseDrain([]byte(`{"id":"1","projectId":"p","requestId":"a","proxy":{"timestamp":1,"method":"GET","host":"h","path":"/wp-login.php","statusCode":403,"clientIp":"1.1.1.1","wafAction":"challenge"}}`))
+	obs := NewNormalizer(10).Drain("veyl", "p", "", logs, RuleIndex{}, nil)
+	if len(obs) != 1 || obs[0].Kind != model.KindSystem || obs[0].Outcome != model.OutcomeChallenged || obs[0].Family != "admin_probe" {
+		t.Fatalf("got %+v", obs)
 	}
 }

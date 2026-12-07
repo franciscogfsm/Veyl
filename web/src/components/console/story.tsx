@@ -106,7 +106,7 @@ export function Story({ inc }: { inc: Incident }) {
           <div className="mb-3 h-1 overflow-hidden rounded-full bg-line" aria-hidden>
             <motion.div className="h-full bg-steel" animate={{ width: `${steps.length ? (shown / steps.length) * 100 : 0}%` }} transition={{ duration: 0.3 }} />
           </div>
-          <ol ref={listRef} className="max-h-[520px] space-y-1 overflow-y-auto pr-1" aria-live="polite">
+          <ol ref={listRef} className="h-[max(280px,min(520px,calc(100dvh-400px)))] space-y-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-live="polite">
             {shown === 0 && <li className="py-12 text-center text-[13px] text-fg-3">Press play to watch the attack request by request.</li>}
             <AnimatePresence initial={false}>
               {seen.map((s, i) => (

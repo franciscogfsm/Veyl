@@ -119,17 +119,19 @@ func (n *Normalizer) Drain(projectID, providerProjectID, trap string, logs []Dra
 		o := model.Observation{ProjectID: projectID, Source: p.ClientIP, Host: p.Host, RuleID: p.WafRuleID, RuleName: idx[p.WafRuleID],
 			Outcome: outcome(p.WafAction), Count: 1, Start: at, End: at,
 			Method: clip(p.Method, 10), Path: path, Status: status, UserAgent: ua, JA4: clip(l.JA4, 100)}
-		if local {
-			o.Kind, o.Family = model.KindSensor, family
-			if !acted {
-				o.Outcome = model.OutcomeLogged
-			}
+		if local && !acted {
+			o.Kind, o.Family, o.Outcome = model.KindSensor, family, model.OutcomeLogged
 		} else {
+			// A request the firewall acted on stays credited to whoever acted (Vercel's system, the
+			// customer's rule or a Veyl guard): sensor-kind means "got through", as with the events API.
 			actionType := "system-action" // bot protection, challenge mode and managed rules carry no custom rule ID
 			if o.RuleName != "" || strings.HasPrefix(p.WafRuleID, "rule_") {
 				actionType = "customer-action"
 			}
 			classify(&o, actionType)
+			if local {
+				o.Family = family // shown in the UI; detection counts family evidence from sensor-kind only
+			}
 		}
 		k := string(o.Kind) + "|" + o.Family + "|" + p.WafRuleID + "|" + p.ClientIP + "|" + p.Host + "|" + string(o.Outcome) + "|" + p.Method + "|" + path + "|" + strconv.Itoa(status)
 		if i, ok := byKey[k]; ok {
