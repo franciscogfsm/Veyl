@@ -3,6 +3,7 @@
 import { motion, useReducedMotion } from "motion/react";
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { fam } from "@/lib/format";
+import { cx } from "@/components/ui/primitives";
 
 /* ---------------------------------------------------------------- *
  * Smooth path (monotone cubic) — no overshoot, honest to the data.
@@ -35,9 +36,10 @@ export function AreaChart({ series, labels, height = 180, format = (v) => String
   const id = useId();
   const ref = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
+  // Fixed pixel height, stretched width: the chart never grows taller on wide screens. Axis text is HTML so it never scales.
   const W = 800;
-  const H = height;
-  const pad = { t: 10, b: 22, l: 0, r: 0 };
+  const H = height - 22;
+  const pad = { t: 10, b: 2, l: 0, r: 0 };
   const len = labels.length;
   const stacked = useMemo(() => {
     const acc = new Array(len).fill(0);
@@ -56,7 +58,8 @@ export function AreaChart({ series, labels, height = 180, format = (v) => String
       <svg
         ref={ref}
         viewBox={`0 0 ${W} ${H}`}
-        className="h-auto w-full overflow-visible"
+        className="block w-full touch-pan-y overflow-visible"
+        style={{ height: H }}
         preserveAspectRatio="none"
         onPointerMove={(e) => {
           const r = ref.current!.getBoundingClientRect();
@@ -75,7 +78,7 @@ export function AreaChart({ series, labels, height = 180, format = (v) => String
           ))}
         </defs>
         {[0.25, 0.5, 0.75].map((g) => (
-          <line key={g} x1={0} x2={W} y1={pad.t + g * (H - pad.t - pad.b)} y2={pad.t + g * (H - pad.t - pad.b)} stroke="var(--line)" strokeDasharray="2 4" />
+          <line key={g} x1={0} x2={W} y1={pad.t + g * (H - pad.t - pad.b)} y2={pad.t + g * (H - pad.t - pad.b)} stroke="var(--line-2)" strokeDasharray="2 4" vectorEffect="non-scaling-stroke" />
         ))}
         {stacked.map((s) => {
           const top = s.hi.map((v, i) => [x(i), y(v)] as [number, number]);
@@ -90,14 +93,16 @@ export function AreaChart({ series, labels, height = 180, format = (v) => String
           );
         })}
         {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={H - pad.b} stroke="var(--fg-3)" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
+      </svg>
+      <div className="relative mt-1.5 h-4 font-mono text-[10.5px] text-fg-3" aria-hidden>
         {labels.map((l, i) =>
-          i % Math.ceil(len / 6) === 0 ? (
-            <text key={i} x={x(i)} y={H - 4} fontSize={10} fill="var(--fg-3)" textAnchor={i === 0 ? "start" : "middle"} className="font-mono">
+          i % Math.ceil(len / 5) === 0 ? (
+            <span key={i} className={cx("absolute top-0", i === 0 ? "" : "-translate-x-1/2", i >= Math.ceil(len / 5) * 2 && i < len - Math.ceil(len / 5) ? "hidden sm:inline" : "")} style={{ left: `${(i / Math.max(1, len - 1)) * 100}%` }}>
               {l}
-            </text>
+            </span>
           ) : null,
         )}
-      </svg>
+      </div>
       {hover !== null && (
         <div className="glass glass-strong pointer-events-none absolute! top-1 z-10 min-w-36 px-3 py-2 text-[12px]" style={{ left: `clamp(0px, calc(${(hover / Math.max(1, len - 1)) * 100}% - 72px), calc(100% - 150px))` }}>
           <p className="mb-1 font-mono text-[11px] text-fg-3">{labels[hover]}</p>
@@ -151,74 +156,109 @@ export interface Flow {
   emphasis?: boolean;
 }
 
-export function DeltaFlow({ total, totalLabel, flows, height = 300 }: { total: number; totalLabel: string; flows: Flow[]; height?: number }) {
+export function DeltaFlow({ total, totalLabel, flows, height = 240 }: { total: number; totalLabel: string; flows: Flow[]; height?: number }) {
   const id = useId();
   const reduce = useReducedMotion();
-  const W = 760;
+  // Only the ribbons live in the SVG, at a fixed pixel height and stretched width. Text is HTML so it never scales with the screen.
+  const W = 400;
   const H = height;
-  const top = 8;
-  const bottom = 30; // room for the last label's subline
-  const gap = 22;
-  const nodeW = 6;
-  const leftX = 112; // left column holds the total, outside the ribbons
-  const rightX = W - 270;
+  const gap = 16;
+  const nodeW = 4;
   const sum = Math.max(1, flows.reduce((a, f) => a + f.value, 0));
   const visible = flows.filter((f) => f.value > 0);
-  const inner = H - top - bottom;
-  const usable = inner - gap * (visible.length - 1);
+  const usable = H - gap * Math.max(0, visible.length - 1);
   // The source node is compressed so ribbons visibly fan out to their outcomes.
-  const srcH = inner * 0.46;
-  const srcTop = top + (inner - srcH) / 2;
-  const bands: (Flow & { l0: number; l1: number; r0: number; r1: number })[] = [];
+  const srcH = H * 0.5;
+  const srcTop = (H - srcH) / 2;
+  const bands: (Flow & { l0: number; l1: number; r0: number; r1: number; ly: number })[] = [];
   for (const f of visible) {
     const prev = bands.at(-1);
     const l0 = prev ? prev.l1 : srcTop;
-    const r0 = prev ? prev.r1 + gap : top;
-    bands.push({ ...f, l0, l1: l0 + (f.value / sum) * srcH, r0, r1: r0 + Math.max(6, (f.value / sum) * usable) });
+    const r0 = prev ? prev.r1 + gap : 0;
+    const r1 = r0 + Math.max(4, (f.value / sum) * usable);
+    // Labels sit beside their band but never closer than one label height to the previous one.
+    bands.push({ ...f, l0, l1: l0 + (f.value / sum) * srcH, r0, r1, ly: Math.max((r0 + r1) / 2, prev ? prev.ly + 44 : 20) });
   }
-  const mid = (leftX + nodeW + rightX) / 2;
+  const shift = Math.max(0, (bands.at(-1)?.ly ?? 0) - (H - 20));
+  const label = `${totalLabel}: ${flows.map((f) => `${f.label} ${f.value}`).join(", ")}`;
+  const totalBlock = (
+    <div>
+      <p className="tabular text-[30px] leading-none font-semibold tracking-[-0.04em] text-fg">{total}</p>
+      <p className="mt-1.5 text-[12px] text-fg-3">{totalLabel}</p>
+    </div>
+  );
+  const row = (f: Flow) => (
+    <>
+      <p className="flex items-baseline gap-2">
+        <span className={cx("tabular text-[18px] font-semibold tracking-[-0.03em]", f.emphasis ? "text-fg" : "text-fg-2")}>{f.value}</span>
+        <span className="truncate text-[13px] font-medium text-fg">{f.label}</span>
+      </p>
+      <p className="truncate text-[11.5px] text-fg-3">{f.sub}</p>
+    </>
+  );
+  if (!visible.length) {
+    return (
+      <div role="img" aria-label={label} className="flex items-center gap-6 py-6">
+        {totalBlock}
+        <p className="text-[13px] text-fg-3">Nothing suspicious yet. Sources appear here as soon as Veyl flags one.</p>
+      </div>
+    );
+  }
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`${totalLabel}: ${flows.map((f) => `${f.label} ${f.value}`).join(", ")}`}>
-      <defs>
-        {bands.map((b) => (
-          <linearGradient key={b.key} id={`${id}-${b.key}`} x1="0" x2="1">
-            <stop offset="0" stopColor="var(--fg-3)" stopOpacity="0.12" />
-            <stop offset="1" stopColor={b.color} stopOpacity={b.emphasis ? 0.6 : 0.3} />
-          </linearGradient>
-        ))}
-        <clipPath id={`${id}-clip`}>
-          <motion.rect x={0} y={0} height={H} initial={{ width: reduce ? W : 0 }} animate={{ width: W }} transition={{ duration: 1.4, ease: [0.22, 1, 0.36, 1] }} />
-        </clipPath>
-        <filter id={`${id}-glow`} x="-20%" y="-50%" width="140%" height="200%">
-          <feGaussianBlur stdDeviation="8" />
-        </filter>
-      </defs>
-      <text x={0} y={srcTop + srcH / 2 - 6} fontSize={30} fontWeight={600} fill="var(--fg)" className="tabular" letterSpacing="-0.04em">{total}</text>
-      <text x={0} y={srcTop + srcH / 2 + 14} fontSize={11.5} fill="var(--fg-3)">{totalLabel}</text>
-      <rect x={leftX} y={srcTop} width={nodeW} height={srcH} rx={3} fill="var(--fg-2)" opacity={0.6} />
-      <g clipPath={`url(#${id}-clip)`}>
-        {bands.map((b) => {
-          const d = `M${leftX + nodeW},${b.l0} C${mid},${b.l0} ${mid},${b.r0} ${rightX},${b.r0} L${rightX},${b.r1} C${mid},${b.r1} ${mid},${b.l1} ${leftX + nodeW},${b.l1} Z`;
-          return (
-            <g key={b.key}>
-              {b.emphasis && <path d={d} fill={b.color} opacity={0.22} filter={`url(#${id}-glow)`} />}
-              <path d={d} fill={`url(#${id}-${b.key})`} />
-              <rect x={rightX} y={b.r0} width={nodeW} height={b.r1 - b.r0} rx={3} fill={b.color} />
-            </g>
-          );
-        })}
-      </g>
-      {bands.map((b, i) => {
-        const cy = Math.max(b.r0 + 12, (b.r0 + b.r1) / 2);
-        return (
-          <motion.g key={b.key} initial={reduce ? false : { opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.6 + i * 0.12, type: "spring", stiffness: 200, damping: 24 }}>
-            <text x={rightX + 20} y={cy - 2} fontSize={20} fontWeight={600} fill={b.emphasis ? "var(--fg)" : "var(--fg-2)"} className="tabular" letterSpacing="-0.03em">{b.value}</text>
-            <text x={rightX + 20 + String(b.value).length * 12 + 8} y={cy - 3} fontSize={12.5} fill="var(--fg)" fontWeight={500}>{b.label}</text>
-            <text x={rightX + 20} y={cy + 14} fontSize={11.5} fill="var(--fg-3)">{b.sub}</text>
-          </motion.g>
-        );
-      })}
-    </svg>
+    <div role="img" aria-label={label}>
+      <div className="sm:hidden">
+        {totalBlock}
+        <div className="mt-4 flex h-2 gap-0.5 overflow-hidden rounded-full">
+          {visible.map((f) => <motion.div key={f.key} className="h-full rounded-full" style={{ background: f.color }} initial={{ flexGrow: 0 }} animate={{ flexGrow: f.value }} transition={{ type: "spring", stiffness: 80, damping: 20 }} />)}
+        </div>
+        <ul className="mt-4 space-y-3">
+          {visible.map((f) => (
+            <li key={f.key} className="flex gap-3">
+              <span className="mt-2 size-2 shrink-0 rounded-full" style={{ background: f.color }} />
+              <div className="min-w-0">{row(f)}</div>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="hidden items-stretch gap-5 sm:flex" style={{ height: H }}>
+        <div className="flex w-24 shrink-0 flex-col justify-center">{totalBlock}</div>
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block min-w-0 flex-1" style={{ height: H }} aria-hidden>
+          <defs>
+            {bands.map((b) => (
+              <linearGradient key={b.key} id={`${id}-${b.key}`} x1="0" x2="1">
+                <stop offset="0" stopColor="var(--fg-3)" stopOpacity="0.1" />
+                <stop offset="1" stopColor={b.color} stopOpacity={b.emphasis ? 0.55 : 0.28} />
+              </linearGradient>
+            ))}
+            <clipPath id={`${id}-clip`}>
+              <motion.rect x={0} y={0} height={H} initial={{ width: reduce ? W : 0 }} animate={{ width: W }} transition={{ duration: 1.4, ease: [0.22, 1, 0.36, 1] }} />
+            </clipPath>
+          </defs>
+          <rect x={0} y={srcTop} width={nodeW} height={srcH} rx={2} fill="var(--fg-2)" opacity={0.6} />
+          <g clipPath={`url(#${id}-clip)`}>
+            {bands.map((b) => {
+              const a = nodeW;
+              const z = W - nodeW;
+              const m = W / 2;
+              const d = `M${a},${b.l0} C${m},${b.l0} ${m},${b.r0} ${z},${b.r0} L${z},${b.r1} C${m},${b.r1} ${m},${b.l1} ${a},${b.l1} Z`;
+              return (
+                <g key={b.key}>
+                  <path d={d} fill={`url(#${id}-${b.key})`} />
+                  <rect x={z} y={b.r0} width={nodeW} height={b.r1 - b.r0} rx={2} fill={b.color} />
+                </g>
+              );
+            })}
+          </g>
+        </svg>
+        <ul className="relative w-56 shrink-0 lg:w-64">
+          {bands.map((b, i) => (
+            <motion.li key={b.key} className="absolute inset-x-0 -translate-y-1/2" style={{ top: b.ly - shift }} initial={reduce ? false : { opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.5 + i * 0.1, type: "spring", stiffness: 200, damping: 24 }}>
+              {row(b)}
+            </motion.li>
+          ))}
+        </ul>
+      </div>
+    </div>
   );
 }
 

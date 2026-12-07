@@ -176,44 +176,46 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+type Plan = { families: SensorFamily[]; rules: SensorRuleView[]; plan?: { trap?: string } };
+type Snap = { projects: Project[]; pid?: string; incidents: Incident[]; delta?: DeltaReport; mitigations: Mitigation[]; audit: AuditEntry[]; health?: { health: Health; killed: boolean }; plan: Plan; guards: GuardEvidence[] };
+
+/** Last good console data, so a reload paints instantly while fresh data loads. Cleared on sign-out. */
+export const CACHE_KEY = "veyl-console-cache";
+function readCache(): Snap | undefined {
+  try { return JSON.parse(localStorage.getItem(CACHE_KEY) ?? "null") ?? undefined; } catch { return undefined; }
+}
+
 function LiveProvider({ base, children }: { base: string; children: ReactNode }) {
   const toast = useToast();
-  const [ready, setReady] = useState(false);
+  const [snap, setSnap] = useState<Snap | undefined>(readCache);
+  const [ready, setReady] = useState(() => !!snap);
   const [error, setError] = useState<string>();
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [pid, setPid] = useState<string>();
-  const [incidents, setIncidents] = useState<Incident[]>([]);
-  const [delta, setDelta] = useState<DeltaReport>();
-  const [mitigations, setMitigations] = useState<Mitigation[]>([]);
-  const [audit, setAudit] = useState<AuditEntry[]>([]);
-  const [health, setHealth] = useState<{ health: Health; killed: boolean }>();
-  const [plan, setPlan] = useState<{ families: SensorFamily[]; rules: SensorRuleView[]; plan?: { trap?: string } }>({ families: [], rules: [] });
-  const [guards, setGuards] = useState<GuardEvidence[]>([]);
   const [feed, setFeed] = useState<Observation[]>([]);
-  const [now, setNow] = useState(() => new Date(0)); // set on first client load; prerender must be deterministic
-  const pidRef = useRef<string | undefined>(undefined);
+  const [now, setNow] = useState(() => new Date()); // client-only provider, so no prerender mismatch
+  const pidRef = useRef<string | undefined>(snap?.pid);
 
   const load = useCallback(async () => {
-    try {
-      const ps = await api<(Project & { health: Health })[]>("/api/v1/projects");
-      setProjects(ps);
-      const id = pidRef.current && ps.some((p) => p.id === pidRef.current) ? pidRef.current : ps[0]?.id;
-      pidRef.current = id;
-      setPid(id);
+    // Everything for one project, in a single parallel round.
+    const fetchFor = (id?: string) => {
       const q = id ? `?project=${encodeURIComponent(id)}` : "";
-      const [inc, d, m, a] = await Promise.all([
+      return Promise.all([
         api<Incident[]>(`/api/v1/incidents${q}`), api<DeltaReport>(`/api/v1/delta${q}`),
         api<Mitigation[]>(`/api/v1/mitigations${q}`), api<AuditEntry[]>("/api/v1/audit?limit=300"),
+        id ? api<{ health: Health; killed: boolean }>(`/api/v1/projects/${id}/health`) : undefined,
+        id ? api<Plan>(`/api/v1/projects/${id}/sensors/plan`) : undefined,
+        id ? api<{ guards: GuardEvidence[] }>(`/api/v1/projects/${id}/guards`) : undefined,
       ]);
-      setIncidents(inc); setDelta(d); setMitigations(m); setAudit(a);
-      if (id) {
-        const [h, s, g] = await Promise.all([
-          api<{ health: Health; killed: boolean }>(`/api/v1/projects/${id}/health`),
-          api<{ families: SensorFamily[]; rules: SensorRuleView[]; plan?: { trap?: string } }>(`/api/v1/projects/${id}/sensors/plan`),
-          api<{ guards: GuardEvidence[] }>(`/api/v1/projects/${id}/guards`),
-        ]);
-        setHealth(h); setPlan(s); setGuards(g.guards ?? []);
-      }
+    };
+    try {
+      // The project list and the last-known project's data go out together; only a changed project costs a second round.
+      const guess = pidRef.current;
+      const [ps, early] = await Promise.all([api<(Project & { health: Health })[]>("/api/v1/projects"), guess ? fetchFor(guess).catch(() => undefined) : undefined]);
+      const id = guess && ps.some((p) => p.id === guess) ? guess : ps[0]?.id;
+      const [incidents, delta, mitigations, audit, health, plan, g] = id === guess && early ? early : await fetchFor(id);
+      pidRef.current = id;
+      const next: Snap = { projects: ps, pid: id, incidents, delta, mitigations, audit, health, plan: plan ?? { families: [], rules: [] }, guards: g?.guards ?? [] };
+      setSnap(next);
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify(next)); } catch {} // quota: the cache is only a speed-up
       setError(undefined);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -223,10 +225,13 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
     }
   }, []);
 
+  // Poll only while the tab is visible; catch up as soon as it is shown again.
   useEffect(() => {
     void Promise.resolve().then(load);
-    const t = setInterval(load, 20_000);
-    return () => clearInterval(t);
+    const t = setInterval(() => document.visibilityState === "visible" && load(), 20_000);
+    const onVis = () => document.visibilityState === "visible" && load();
+    document.addEventListener("visibilitychange", onVis);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
   }, [load]);
 
   // Live Activity over Server-Sent Events.
@@ -255,6 +260,7 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
   }, [load, toast]);
 
   const state = useMemo<ConsoleState>(() => {
+    const { projects = [], pid, incidents = [], delta, mitigations = [], audit = [], health, plan = { families: [], rules: [] }, guards = [] } = snap ?? {};
     const project = projects.find((p) => p.id === pid);
     const P = `/api/v1/projects/${pid}`;
     const post = (path: string, body?: unknown, method = "POST") => api(path, { method, body: body ? JSON.stringify(body) : undefined });
@@ -277,7 +283,7 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
         refresh: load,
       },
     };
-  }, [base, ready, error, projects, pid, health, incidents, delta, mitigations, audit, plan, guards, feed, now, run, load]);
+  }, [base, ready, error, snap, feed, now, run, load]);
 
   return <Ctx.Provider value={state}>{children}</Ctx.Provider>;
 }

@@ -74,11 +74,11 @@ export function Health() {
   return (
     <>
       <PageHeader title="Integration health" description="Veyl depends on the provider's documented APIs. This screen shows exactly what is working and what is limited." />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Glass className="p-5"><Stat label="Newest matched telemetry" value={Math.max(0, h.freshnessLagNs / 1e9)} format={(v) => (v < 1 ? "live" : v < 120 ? `${Math.round(v)}s ago` : `${Math.round(v / 60)}m ago`)} hint="Provider delay is about 60s. Quiet projects show older windows." /></Glass>
-        <Glass className="p-5"><Stat label="Poll interval" value={h.intervalNs / 1e9} format={(v) => `${Math.round(v)}s`} hint="Adaptive: 30s to 5m" /></Glass>
-        <Glass className="p-5"><Stat label="Provider API calls" value={h.api.calls} hint={`${h.api.throttled} throttled${h.api.remaining >= 0 ? ` · ${h.api.remaining} left in window` : ""}`} /></Glass>
-        <Glass className="p-5"><Stat label="Rows in last poll" value={h.rowsLastPoll} hint="Policy-level aggregates" /></Glass>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <Glass className="p-4 sm:p-5"><Stat label="Newest matched telemetry" value={Math.max(0, h.freshnessLagNs / 1e9)} format={(v) => (v < 1 ? "live" : v < 120 ? `${Math.round(v)}s ago` : `${Math.round(v / 60)}m ago`)} hint="Provider delay is about 60s. Quiet projects show older windows." /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Poll interval" value={h.intervalNs / 1e9} format={(v) => `${Math.round(v)}s`} hint="Adaptive: 30s to 5m" /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Provider API calls" value={h.api.calls} hint={`${h.api.throttled} throttled${h.api.remaining >= 0 ? ` · ${h.api.remaining} left in window` : ""}`} /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Rows in last poll" value={h.rowsLastPoll} hint="Policy-level aggregates" /></Glass>
       </div>
       <Panel className="mt-4" title="Checks">
         <ul className="divide-y divide-line">
@@ -226,9 +226,9 @@ export function Billing() {
     <>
       <PageHeader title="Usage & billing" description="Veyl calls only free, documented Vercel endpoints and creates only free rule types. It never enables rate limiting, managed rulesets or any other priced Vercel feature." />
       <div className="grid gap-4 sm:grid-cols-3">
-        <Glass className="p-5"><Stat label="Protected projects" value={c.projects.length} /></Glass>
-        <Glass className="p-5"><Stat label="Provider API calls" value={calls} hint="About 72 per project-hour at the base interval (benchmarked)" /></Glass>
-        <Glass className="p-5"><Stat label="Vercel charges caused by Veyl" value={0} format={(v) => `$${v}`} hint="Log and deny custom rules are free on every plan" /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Protected projects" value={c.projects.length} /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Provider API calls" value={calls} hint="About 72 per project-hour at the base interval (benchmarked)" /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Vercel charges caused by Veyl" value={0} format={(v) => `$${v}`} hint="Log and deny custom rules are free on every plan" /></Glass>
       </div>
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         {[

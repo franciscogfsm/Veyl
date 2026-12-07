@@ -1,6 +1,6 @@
 "use client";
 
-import { API } from "@/lib/console";
+import { API, CACHE_KEY } from "@/lib/console";
 
 const SESSION_KEY = "veyl-session";
 const SELF_KEY = "veyl-self-token";
@@ -46,6 +46,7 @@ export async function authenticate(kind: "login" | "signup", email: string, pass
   const r = await fetch(`${API}/api/v1/auth/${kind}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error ?? `Engine returned ${r.status}`);
+  localStorage.removeItem(CACHE_KEY); // never show a previous account's cached console
   localStorage.setItem(SESSION_KEY, JSON.stringify({ token: body.token, expiresAt: body.expiresAt }));
 }
 
@@ -53,5 +54,6 @@ export async function signOut() {
   const s = readSession();
   setSelfHostedToken(null);
   localStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(CACHE_KEY);
   if (s) await fetch(`${API}/api/v1/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${s.token}` } }).catch(() => {});
 }

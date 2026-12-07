@@ -25,9 +25,9 @@ export function Live() {
         eyebrow={<span className="inline-flex items-center gap-2 text-[12px] text-fg-3"><span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-steel opacity-60" /><span className="relative inline-flex size-2 rounded-full bg-steel" /></span>{c.kind === "demo" ? `Scenario time ${time(c.now)}${tzSuffix()}` : "Connected"}</span>}
       />
       <div className="grid gap-4 sm:grid-cols-3">
-        <Glass className="p-5"><Stat label="Mitigated by Vercel · last 5 min" value={sum((k, o) => k !== "sensor" && ["denied", "challenged", "rate_limited"].includes(o))} tone="vercel" /></Glass>
-        <Glass className="p-5"><Stat label="Allowed, sensor-matched · last 5 min" value={sum((k) => k === "sensor")} tone="veyl" /></Glass>
-        <Glass className="p-5"><Stat label="Active sources · last 5 min" value={new Set(window5.map((o) => o.source)).size} /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Mitigated by Vercel · last 5 min" value={sum((k, o) => k !== "sensor" && ["denied", "challenged", "rate_limited"].includes(o))} tone="vercel" /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Allowed, sensor-matched · last 5 min" value={sum((k) => k === "sensor")} tone="veyl" /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Active sources · last 5 min" value={new Set(window5.map((o) => o.source)).size} /></Glass>
       </div>
       <div className="mt-4 grid gap-4 xl:grid-cols-[1fr_360px]">
         <Panel title="Stream" sub="Newest first" action={<Legend items={[{ label: "Mitigated", color: "var(--data-vercel)" }, { label: "Allowed · sensor", color: "var(--data-veyl)" }]} />}>
@@ -40,10 +40,10 @@ export function Live() {
                   return (
                     <li
                       key={`${o.ruleId}-${o.source}-${o.start}-${o.end}-${o.count}`}
-                      className="row-in grid grid-cols-[64px_120px_1fr_auto] items-center gap-3 rounded-lg px-2 py-2 text-[12.5px]"
+                      className="row-in grid grid-cols-[60px_1fr_auto] items-center sm:grid-cols-[64px_120px_1fr_auto] gap-3 rounded-lg px-2 py-2 text-[12.5px]"
                     >
                       <span className="font-mono text-[11px] text-fg-3">{time(o.end, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
-                      <span className="truncate font-mono text-[12px] text-fg-2">{o.source}</span>
+                      <span className="hidden truncate font-mono text-[12px] text-fg-2 sm:block">{o.source}</span>
                       <span className="flex min-w-0 items-center gap-2">
                         {o.family === "trap" ? <Crosshair className="size-3.5 shrink-0 text-ember" aria-hidden /> : <span className={cx("h-1.5 w-3 shrink-0 rounded-full", mit ? "bg-vercel" : "bg-veyl")} />}
                         <span className={cx("truncate", o.family === "trap" ? "font-medium text-fg" : "text-fg-2")}>{o.family === "trap" ? "Took the bait: robots.txt decoy" : o.family ? fam(o.family) : o.ruleName || kindLabel[o.kind]}</span>

@@ -4,7 +4,7 @@ import { Info } from "@/components/brand/icons";
 import { DeltaFlow } from "@/components/charts/charts";
 import { Loading, PageHeader } from "@/components/console/common";
 import { deltaFlows } from "@/components/console/screens/overview";
-import { Badge, Glass, Num, Panel } from "@/components/ui/primitives";
+import { Badge, Glass, Num, Panel, Stat } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
 import { n } from "@/lib/format";
 
@@ -27,24 +27,25 @@ export function Delta() {
         title="Protection Delta"
         description="What did Veyl detect that your existing firewall missed? Every number here is attributed to whoever actually acted. Requests Vercel already stopped are never counted as Veyl's."
       />
-      <Glass className="overflow-hidden p-6 md:p-8">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-6">
-          <div>
-            <p className="text-[12.5px] text-fg-3">Threats your firewall did not fully stop</p>
-            <p className="mt-1 text-[56px] leading-none font-semibold tracking-[-0.05em] text-veyl"><Num value={missed} /></p>
-            <p className="mt-2 max-w-md text-[13px] leading-relaxed text-fg-3">
-              Sources with medium or high confidence whose activity was allowed, at least in part, by the existing firewall. {d.shadowWouldMitigate} of them crossed Veyl&apos;s mitigation threshold in Shadow Mode.
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-x-10 gap-y-3 text-[13px]">
-            <span className="text-fg-3">Shadow decisions</span><span className="tabular text-right">{d.shadowWouldMitigate}</span>
-            <span className="text-fg-3">Redundant (Vercel already mitigating)</span><span className="tabular text-right">{d.shadowRedundant}</span>
-            <span className="text-fg-3">Matched requests allowed after decision</span><span className="tabular text-right">≥ {n(d.shadowAllowedAfter)}</span>
-            <span className="text-fg-3">Reviewed precision</span><span className="text-right">{d.precision === null ? <Badge tone="muted">needs ≥ 20 labels</Badge> : `${Math.round(d.precision * 100)}% (n=${d.precisionSample})`}</span>
-          </div>
-        </div>
-        <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={320} />
-      </Glass>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
+        <Glass className="col-span-2 p-4 sm:p-5 lg:col-span-1">
+          <p className="text-[12px] text-fg-3">Threats your firewall did not fully stop</p>
+          <p className="mt-1 text-[34px] leading-none font-semibold tracking-[-0.04em] text-veyl"><Num value={missed} /></p>
+          <p className="mt-2 text-[12px] leading-relaxed text-fg-3">
+            Medium or high confidence, allowed at least in part. {d.shadowWouldMitigate} crossed Veyl&apos;s threshold in Shadow Mode.
+          </p>
+        </Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Shadow decisions" value={d.shadowWouldMitigate} hint="Veyl would have acted" /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Redundant" value={d.shadowRedundant} hint="Vercel was already mitigating" /></Glass>
+        <Glass className="col-span-2 p-4 sm:col-span-1 sm:p-5">
+          <p className="text-[12px] text-fg-3">Reviewed precision</p>
+          <p className="mt-1 text-[22px] font-semibold tracking-[-0.03em] sm:text-[26px]">{d.precision === null ? "—" : `${Math.round(d.precision * 100)}%`}</p>
+          <p className="mt-1 text-[12px] text-fg-3">{d.precision === null ? <Badge tone="muted">needs ≥ 20 labels</Badge> : `n = ${d.precisionSample}`}</p>
+        </Glass>
+      </div>
+      <Panel className="mt-4" title="Where suspicious sources ended up" sub={`≥ ${n(d.shadowAllowedAfter)} matched requests were allowed after Veyl would have blocked`}>
+        <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={220} />
+      </Panel>
       <div className="mt-4 grid gap-4 xl:grid-cols-[1.4fr_1fr]">
         <Panel title="Request attribution" sub="Requests that matched a firewall policy or a Veyl sensor">
           <table className="w-full text-[13px]">
@@ -72,7 +73,7 @@ export function Delta() {
       </div>
       {score && (
         <Panel className="mt-4" title="Ground truth for this synthetic scenario" sub="Only available in simulation. Production telemetry has no ground truth, so Veyl never shows recall for real projects.">
-          <div className="grid gap-6 text-[13px] sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-6 text-[13px] sm:grid-cols-4">
             <div><p className="text-fg-3">Threat actors in scenario</p><p className="mt-1 text-[22px] font-semibold tabular">{score.Positives}</p></div>
             <div><p className="text-fg-3">Fully stopped by Vercel alone</p><p className="mt-1 text-[22px] font-semibold tabular text-vercel">{score.VercelAloneFull}</p></div>
             <div><p className="text-fg-3">Vercel + Veyl</p><p className="mt-1 text-[22px] font-semibold tabular text-veyl">{score.VercelPlusVeyl}</p></div>

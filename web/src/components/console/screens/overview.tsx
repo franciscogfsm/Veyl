@@ -33,7 +33,7 @@ export function Overview() {
     return (
       <>
         <PageHeader title="Overview" />
-        <Glass className="p-10 text-center">
+        <Glass className="p-6 text-center sm:p-10">
           <p className="text-[15px] font-medium">No project connected</p>
           <p className="mt-1 text-[13px] text-fg-3">Connect a Vercel project to start Shadow Mode. Nothing is blocked until you decide.</p>
           <ButtonLink href={c.base + "/connect"} variant="primary" className="mt-5">Connect Vercel</ButtonLink>
@@ -56,19 +56,19 @@ export function Overview() {
           {replay && <ButtonLink href={`${c.base}/replay/${replay.id}`} variant="primary"><Play className="size-3.5" /> Replay latest attack</ButtonLink>}
         </>}
       />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Glass className="p-5"><Stat label="Missed by your firewall" value={Math.max(0, d.additionalIncidents)} tone="veyl" hint="Medium or high confidence, allowed through at least in part" /></Glass>
-        <Glass className="p-5"><Stat label="Requests mitigated by Vercel" value={d.firewall.systemMitigated + d.firewall.customerMitigated} tone="vercel" hint="Native rules and system protection. Never counted as Veyl's." /></Glass>
-        <Glass className="p-5"><Stat label="Shadow decisions" value={d.shadowWouldMitigate} hint={`≥ ${n(d.shadowAllowedAfter)} matched requests allowed after Veyl would have blocked`} /></Glass>
-        <Glass className="p-5"><Stat label="Open incidents" value={c.incidents.filter((i) => i.status === "open").length} hint={`${c.incidents.filter((i) => i.confidence === "high").length} high confidence`} /></Glass>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <Glass className="p-4 sm:p-5"><Stat label="Missed by your firewall" value={Math.max(0, d.additionalIncidents)} tone="veyl" hint="Medium or high confidence, allowed through at least in part" /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Requests mitigated by Vercel" value={d.firewall.systemMitigated + d.firewall.customerMitigated} tone="vercel" hint="Native rules and system protection. Never counted as Veyl's." /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Shadow decisions" value={d.shadowWouldMitigate} hint={`≥ ${n(d.shadowAllowedAfter)} matched requests allowed after Veyl would have blocked`} /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Open incidents" value={c.incidents.filter((i) => i.status === "open").length} hint={`${c.incidents.filter((i) => i.confidence === "high").length} high confidence`} /></Glass>
       </div>
       <div className="mt-4 grid gap-4 xl:grid-cols-[1.35fr_1fr]">
         <Panel title="Protection Delta" sub="Suspicious sources, by what actually happened to them" action={<TextLink href={c.base + "/delta"}>Details</TextLink>}>
-          <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={240} />
+          <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={200} />
         </Panel>
         <Panel title="Activity" sub="Requests per minute that matched a firewall rule or a Veyl sensor" action={<Legend items={[{ label: "Mitigated by Vercel", color: "var(--data-vercel)" }, { label: "Allowed, observed by sensors", color: "var(--data-veyl)" }]} />}>
           {s.labels.length > 1 ? (
-            <AreaChart labels={s.labels} series={[{ key: "m", label: "Mitigated", color: "var(--data-vercel)", values: s.mitigated }, { key: "o", label: "Observed", color: "var(--data-veyl)", values: s.observed }]} height={230} />
+            <AreaChart labels={s.labels} series={[{ key: "m", label: "Mitigated", color: "var(--data-vercel)", values: s.mitigated }, { key: "o", label: "Observed", color: "var(--data-veyl)", values: s.observed }]} height={200} />
           ) : (
             <p className="py-16 text-center text-[13px] text-fg-3">Waiting for the first telemetry window. Vercel publishes it about a minute after the requests.</p>
           )}
@@ -82,7 +82,7 @@ export function Overview() {
               <li key={i.id}>
                 <Link href={`${c.base}/incidents/${i.id}`} className="group flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-accent-soft">
                   <ConfBadge c={i.confidence} />
-                  <span className="w-28 shrink-0 font-mono text-[12px] text-fg-2">{i.source}</span>
+                  <span className="hidden w-28 shrink-0 font-mono text-[12px] text-fg-2 sm:block">{i.source}</span>
                   <span className="min-w-0 flex-1 truncate text-[13px] text-fg-2">{i.summary}</span>
                   <span className="hidden md:block"><DeltaBadge d={i.delta} /></span>
                   <ArrowUpRight className="size-3.5 text-fg-3 opacity-0 transition-opacity group-hover:opacity-100" />

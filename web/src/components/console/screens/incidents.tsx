@@ -3,8 +3,8 @@
 import { ArrowLeft, ChevronDown, Flame, Play, Search } from "@/components/brand/icons";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { go } from "@/components/console/shell";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { Bar, ConfidenceDial, Constellation } from "@/components/charts/charts";
 import { ConfBadge, DeltaBadge, Loading, PageHeader } from "@/components/console/common";
 import { Badge, ButtonLink, Empty, Glass, Kbd, Panel, Segmented, cx } from "@/components/ui/primitives";
@@ -17,7 +17,6 @@ type DeltaFilter = "all" | "missed" | "vercel";
 
 export function Incidents() {
   const c = useConsole();
-  const router = useRouter();
   const [conf, setConf] = useState<ConfFilter>("all");
   const [delta, setDelta] = useState<DeltaFilter>("all");
   const [q, setQ] = useState("");
@@ -38,11 +37,11 @@ export function Incidents() {
       if ((e.target as HTMLElement)?.closest?.("input")) return;
       if (e.key === "j") setCursor((x) => Math.min(rows.length - 1, x + 1));
       if (e.key === "k") setCursor((x) => Math.max(0, x - 1));
-      if (e.key === "Enter" && rows[cursor]) router.push(`${c.base}/incidents/${rows[cursor].id}`);
+      if (e.key === "Enter" && rows[cursor]) go(`${c.base}/incidents/${rows[cursor].id}`);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [rows, cursor, router, c.base]);
+  }, [rows, cursor, c.base]);
 
   if (!c.ready) return <Loading />;
   return (
@@ -78,7 +77,7 @@ export function Incidents() {
               </thead>
               <tbody>
                 {rows.map((i, idx) => (
-                  <tr key={i.id} onClick={() => router.push(`${c.base}/incidents/${i.id}`)} className={cx("cursor-pointer border-t border-line transition-colors hover:bg-accent-soft", idx === cursor && "bg-accent-soft")}>
+                  <tr key={i.id} onClick={() => go(`${c.base}/incidents/${i.id}`)} className={cx("cursor-pointer border-t border-line transition-colors hover:bg-accent-soft", idx === cursor && "bg-accent-soft")}>
                     <td className="px-5 py-3"><ConfBadge c={i.confidence} /></td>
                     <td className="px-3 py-3 font-mono text-[12px]">
                       <Link href={`${c.base}/incidents/${i.id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>{i.source}</Link>
@@ -112,13 +111,17 @@ export function Incidents() {
 
 export function useIncident(id: string) {
   const c = useConsole();
-  const [inc, setInc] = useState<Incident | undefined>(() => c.incidents.find((i) => i.id === id && i.timeline));
+  const listed = c.incidents.find((i) => i.id === id);
+  const [inc, setInc] = useState<Incident | undefined>(() => (listed?.timeline ? listed : undefined));
   const [missing, setMissing] = useState(false);
+  const fetchIncident = useEffectEvent((x: string) => c.getIncident(x));
+  // One fetch per incident id: the console context changes on every poll, which must not refetch.
+  const labelled = listed?.label;
   useEffect(() => {
     let live = true;
-    c.getIncident(id).then((i) => { if (!live) return; setInc(i); setMissing(!i); }).catch(() => live && setMissing(true));
+    fetchIncident(id).then((i) => { if (!live) return; setInc(i); setMissing(!i); }).catch(() => live && setMissing(true));
     return () => { live = false; };
-  }, [id, c]);
+  }, [id, labelled]);
   return { inc, missing };
 }
 
@@ -150,12 +153,12 @@ export function Evidence({ id }: { id: string }) {
         }
       />
       <div className="grid gap-4 xl:grid-cols-[320px_1fr]">
-        <div className="space-y-4">
+        <div className="grid content-start gap-4 sm:grid-cols-2 xl:grid-cols-1">
           <Glass className="flex flex-col items-center p-5">
             <ConfidenceDial score={inc.score} label={inc.confidence === "none" ? "below threshold" : `${inc.confidence} confidence`} />
             <p className="mt-2 text-center text-[12px] leading-relaxed text-fg-3">{inc.signals.length} signals across {classes.length} independent classes. High confidence needs ≥ 60, three classes, and content or behaviour evidence.</p>
           </Glass>
-          <Glass className={cx("p-5", inc.recommendMitigation && "ring-1 ring-ember/25")}>
+          <Glass className={cx("p-5 sm:row-span-2 xl:row-span-1", inc.recommendMitigation && "ring-1 ring-ember/25")}>
             <p className="text-[12px] text-fg-3">Recommendation</p>
             <p className="mt-1 text-[14px] font-medium">{inc.recommendMitigation ? "Mitigate this source" : "No mitigation"}</p>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-fg-2">{inc.recommendWhy}</p>
@@ -215,7 +218,7 @@ export function Evidence({ id }: { id: string }) {
           <Panel title="Families matched" sub="Request counts per log-only sensor, within the evidence window">
             <ul className="space-y-2.5">
               {Object.entries(inc.families).sort((a, b) => b[1] - a[1]).map(([f, v]) => (
-                <li key={f} className="grid grid-cols-[150px_1fr_48px] items-center gap-3 text-[12.5px]">
+                <li key={f} className="grid grid-cols-[110px_1fr_40px] items-center gap-3 sm:grid-cols-[150px_1fr_48px] text-[12.5px]">
                   <span className="text-fg-2">{fam(f)}</span>
                   <Bar value={v} max={Math.max(...Object.values(inc.families))} color={f === "secrets" || f === "traversal_injection" ? "var(--data-high)" : "var(--data-veyl)"} />
                   <span className="tabular text-right text-fg-3">{n(v)}</span>

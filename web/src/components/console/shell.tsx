@@ -2,7 +2,7 @@
 
 import { Command } from "cmdk";
 import {
-  Activity, BarChart3, BookOpen, CreditCard, Eye, FileClock, Flame, Gauge, LayoutGrid, Menu, Moon, Plug, Search, Settings, Shield, ShieldCheck, Sun, X, Layers,
+  Activity, BookOpen, Flame, LayoutGrid, Menu, Moon, Plug, Search, Settings, ShieldCheck, Sun, X,
 } from "@/components/brand/icons";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
@@ -13,28 +13,25 @@ import { Badge, Kbd, cx } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
 import { getToken, signOut } from "@/lib/auth";
 
-type NavItem = { href: string; label: string; icon: typeof LayoutGrid; key: string };
+type Tab = { href: string; label: string; key: string };
+type Section = { label: string; short: string; icon: typeof LayoutGrid; tabs: Tab[] };
 
-export const NAV: { group: string; items: NavItem[] }[] = [
-  { group: "Monitor", items: [
-    { href: "", label: "Overview", icon: LayoutGrid, key: "o" },
-    { href: "/delta", label: "Protection Delta", icon: BarChart3, key: "d" },
-    { href: "/live", label: "Live Activity", icon: Activity, key: "l" },
-    { href: "/incidents", label: "Incidents", icon: Flame, key: "i" },
-    { href: "/shadow", label: "Shadow Mode", icon: Eye, key: "s" },
-  ] },
-  { group: "Respond", items: [
-    { href: "/mitigations", label: "Mitigations", icon: ShieldCheck, key: "m" },
-    { href: "/policies", label: "Firewall Policies", icon: Layers, key: "p" },
-  ] },
-  { group: "Manage", items: [
-    { href: "/projects", label: "Projects", icon: Shield, key: "j" },
-    { href: "/health", label: "Integration Health", icon: Gauge, key: "h" },
-    { href: "/audit", label: "Audit Log", icon: FileClock, key: "a" },
-    { href: "/settings", label: "Settings", icon: Settings, key: "," },
-    { href: "/billing", label: "Usage & Billing", icon: CreditCard, key: "b" },
-  ] },
+/** Five places. Related screens share a section and switch with tabs; every old URL still works. */
+export const SECTIONS: Section[] = [
+  { label: "Overview", short: "Overview", icon: LayoutGrid, tabs: [{ href: "", label: "Summary", key: "o" }, { href: "/delta", label: "Protection Delta", key: "d" }] },
+  { label: "Live Activity", short: "Live", icon: Activity, tabs: [{ href: "/live", label: "Live Activity", key: "l" }] },
+  { label: "Incidents", short: "Incidents", icon: Flame, tabs: [{ href: "/incidents", label: "Incidents", key: "i" }] },
+  { label: "Response", short: "Response", icon: ShieldCheck, tabs: [{ href: "/mitigations", label: "Mitigations", key: "m" }, { href: "/shadow", label: "Shadow Mode", key: "s" }, { href: "/policies", label: "Firewall rules", key: "p" }] },
+  { label: "Settings", short: "Settings", icon: Settings, tabs: [{ href: "/settings", label: "General", key: "," }, { href: "/projects", label: "Projects", key: "j" }, { href: "/health", label: "Health", key: "h" }, { href: "/audit", label: "Audit log", key: "a" }, { href: "/billing", label: "Usage", key: "b" }] },
 ];
+const ALL_TABS = SECTIONS.flatMap((s) => s.tabs.map((t) => ({ ...t, icon: s.icon, label: s.tabs.length > 1 ? `${s.label} · ${t.label}` : t.label })));
+const tabActive = (href: string, rel: string) => (href === "" ? rel === "" : rel.startsWith(href) || (href === "/incidents" && rel.startsWith("/replay")));
+
+/** Console pages are all one client screen, so switching is a URL change: no server round trip, no refetch. */
+export function go(href: string) {
+  if (href !== location.pathname + location.search) history.pushState(null, "", href);
+  window.scrollTo(0, 0);
+}
 
 export type ThemeMode = "dark" | "light" | "system";
 export function setTheme(m: ThemeMode) {
@@ -81,16 +78,30 @@ export function Shell({ children }: { children: ReactNode }) {
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "g") { g = true; clearTimeout(timer); timer = setTimeout(() => (g = false), 900); return; }
       if (g) {
-        const item = NAV.flatMap((s) => s.items).find((i) => i.key === e.key);
-        if (item) { e.preventDefault(); router.push(c.base + item.href); }
+        const item = ALL_TABS.find((i) => i.key === e.key);
+        if (item) { e.preventDefault(); go(c.base + item.href); }
         g = false;
       }
     };
+    // Every in-console link (sidebar, cards, rows) switches screens in place.
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || a.target || a.hasAttribute("download")) return;
+      const url = new URL(a.href);
+      if (url.origin !== location.origin || (url.pathname !== c.base && !url.pathname.startsWith(c.base + "/"))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      go(url.pathname + url.search);
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [router, c.base]);
+    document.addEventListener("click", onClick, true);
+    return () => { window.removeEventListener("keydown", onKey); document.removeEventListener("click", onClick, true); };
+  }, [c.base]);
 
   const mode = modeStyle[c.project?.mode ?? "shadow"];
+  const open = c.incidents.filter((i) => i.status === "open").length;
+  const section = SECTIONS.find((s) => s.tabs.some((t) => tabActive(t.href, rel)));
   const sidebar = (
     <nav aria-label="Console" className="flex h-full flex-col gap-6 px-3 py-4">
       <Link href={c.kind === "demo" ? "/" : c.base} className="flex items-center gap-2 px-2">
@@ -98,27 +109,23 @@ export function Shell({ children }: { children: ReactNode }) {
         <span className="text-[15px] font-semibold tracking-[-0.03em]">veyl</span>
         {c.kind === "demo" && <Badge tone="outline" className="ml-auto">Demo</Badge>}
       </Link>
-      {NAV.map((s) => (
-        <div key={s.group}>
-          <p className="mb-1.5 px-2 text-[10.5px] font-medium tracking-[0.14em] text-fg-3 uppercase">{s.group}</p>
-          <ul className="space-y-0.5">
-            {s.items.map((it) => {
-              const active = it.href === "" ? rel === "" : rel.startsWith(it.href) || (it.href === "/incidents" && rel.startsWith("/replay"));
-              const Icon = it.icon;
-              return (
-                <li key={it.href}>
-                  <Link href={c.base + it.href} aria-current={active ? "page" : undefined} className={cx("group relative flex h-8 items-center gap-2.5 rounded-[9px] px-2 text-[13px] transition-colors", active ? "text-fg" : "text-fg-3 hover:text-fg-2")}>
-                    {active && <motion.span layoutId="nav-active" className="absolute inset-0 rounded-[9px] bg-[var(--glass-2)] shadow-[var(--glass-shadow)]" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
-                    <Icon className="relative size-[15px] opacity-80" strokeWidth={1.8} />
-                    <span className="relative">{it.label}</span>
-                    {it.href === "/mitigations" && c.mitigations.some((m) => m.status === "proposed") && <span className="relative ml-auto size-1.5 rounded-full bg-ember" aria-label="pending approvals" />}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+      <ul className="space-y-0.5">
+        {SECTIONS.map((s) => {
+          const active = s.tabs.some((t) => tabActive(t.href, rel));
+          const Icon = s.icon;
+          return (
+            <li key={s.label}>
+              <Link href={c.base + s.tabs[0].href} aria-current={active ? "page" : undefined} className={cx("group relative flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-[13.5px] transition-colors", active ? "text-fg" : "text-fg-3 hover:text-fg-2")}>
+                {active && <motion.span layoutId="nav-active" className="absolute inset-0 rounded-[10px] bg-[var(--glass-2)] shadow-[var(--glass-shadow)]" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
+                <Icon className="relative size-4 opacity-80" strokeWidth={1.8} />
+                <span className="relative">{s.label}</span>
+                {s.label === "Response" && c.mitigations.some((m) => m.status === "proposed") && <span className="relative ml-auto size-1.5 rounded-full bg-ember" aria-label="pending approvals" />}
+                {s.label === "Incidents" && open > 0 && <span className="relative ml-auto text-[11px] tabular text-fg-3">{open}</span>}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
       <div className="mt-auto space-y-1 px-1">
         <Link href={c.base + "/connect"} className="flex h-8 items-center gap-2.5 rounded-[9px] px-2 text-[13px] text-fg-3 hover:text-fg-2">
           <Plug className="size-[15px]" strokeWidth={1.8} /> {c.kind === "demo" ? "Onboarding preview" : "Connect project"}
@@ -166,7 +173,7 @@ export function Shell({ children }: { children: ReactNode }) {
           )}
           <div className="ml-auto flex items-center gap-1.5">
             <button onClick={() => setPalette(true)} className="flex h-8 items-center gap-2 rounded-[9px] px-2.5 text-[12.5px] text-fg-3 ring-1 ring-line-2 transition-colors hover:text-fg-2">
-              <Search className="size-3.5" /> <span className="hidden sm:inline">Search</span> <Kbd>⌘K</Kbd>
+              <Search className="size-3.5" /> <span className="hidden sm:inline">Search</span> <span className="hidden sm:inline-flex"><Kbd>⌘K</Kbd></span>
             </button>
             <button onClick={toggle} className="grid size-8 place-items-center rounded-[9px] text-fg-3 hover:text-fg" aria-label="Toggle light and dark theme">
               <Sun className="hidden size-4 dark:block" />
@@ -182,14 +189,42 @@ export function Shell({ children }: { children: ReactNode }) {
             {c.kind === "live" ? `Cannot reach the Veyl engine: ${c.error}` : `Demo data failed to load: ${c.error}`}
           </div>
         )}
-        <main className="min-w-0 flex-1 px-4 py-6 lg:px-8">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={rel.split("/")[1] ?? "root"} initial={{ opacity: 0, y: 6, filter: "blur(4px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} exit={{ opacity: 0, y: -4, filter: "blur(2px)" }} transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}>
+        <main className="min-w-0 flex-1 px-4 pt-5 pb-[calc(88px+env(safe-area-inset-bottom,0px))] sm:pt-6 lg:px-8 lg:pb-10">
+          <div className="mx-auto w-full max-w-[1360px]">
+            {section && section.tabs.length > 1 && (
+              <div role="tablist" aria-label={section.label} className="-mx-4 mb-5 flex gap-1 overflow-x-auto border-b border-line px-4 sm:mx-0 sm:px-0">
+                {section.tabs.map((t) => {
+                  const on = tabActive(t.href, rel);
+                  return (
+                    <Link key={t.href} role="tab" aria-selected={on} href={c.base + t.href} className={cx("relative shrink-0 px-3 pt-1 pb-2.5 text-[13px] font-medium whitespace-nowrap transition-colors", on ? "text-fg" : "text-fg-3 hover:text-fg-2")}>
+                      {t.label}
+                      {on && <motion.span layoutId="section-tab" className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-fg" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+            {/* Enter-only fade: the next screen never waits for the previous one to animate out. */}
+            <motion.div key={rel.split("/")[1] ?? "root"} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}>
               {children}
             </motion.div>
-          </AnimatePresence>
+          </div>
         </main>
       </div>
+      <nav aria-label="Quick navigation" className="fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom,0px))] z-30 lg:hidden">
+        <div className="glass glass-strong mx-auto flex h-14 max-w-md items-stretch justify-around rounded-[18px]! px-1">
+          {SECTIONS.map((s) => {
+            const active = s.tabs.some((t) => tabActive(t.href, rel));
+            return (
+              <Link key={s.label} href={c.base + s.tabs[0].href} aria-current={active ? "page" : undefined} className={cx("relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors", active ? "text-fg" : "text-fg-3")}>
+                {active && <motion.span layoutId="tab-active" className="absolute inset-x-1 inset-y-1.5 rounded-[12px] bg-accent-soft" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
+                <s.icon className="relative size-[18px]" strokeWidth={1.8} />
+                <span className="relative">{s.short}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
       <Palette open={palette} onClose={() => setPalette(false)} toggleTheme={toggle} />
     </div>
   );
@@ -198,7 +233,7 @@ export function Shell({ children }: { children: ReactNode }) {
 function Palette({ open, onClose, toggleTheme }: { open: boolean; onClose: () => void; toggleTheme: () => void }) {
   const c = useConsole();
   const router = useRouter();
-  const go = (href: string) => { onClose(); router.push(href); };
+  const nav = (href: string) => { onClose(); if (href.startsWith(c.base)) go(href); else router.push(href); };
   return (
     <AnimatePresence>
       {open && (
@@ -213,8 +248,8 @@ function Palette({ open, onClose, toggleTheme }: { open: boolean; onClose: () =>
               <Command.List className="max-h-[360px] overflow-y-auto p-2 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:tracking-[0.14em] [&_[cmdk-group-heading]]:text-fg-3 [&_[cmdk-group-heading]]:uppercase">
                 <Command.Empty className="px-3 py-6 text-center text-[13px] text-fg-3">No results.</Command.Empty>
                 <Command.Group heading="Navigate">
-                  {NAV.flatMap((s) => s.items).map((it) => (
-                    <Item key={it.href} onSelect={() => go(c.base + it.href)} hint={<span className="flex gap-1"><Kbd>g</Kbd><Kbd>{it.key}</Kbd></span>}>
+                  {ALL_TABS.map((it) => (
+                    <Item key={it.href} onSelect={() => nav(c.base + it.href)} hint={<span className="flex gap-1"><Kbd>g</Kbd><Kbd>{it.key}</Kbd></span>}>
                       <it.icon className="size-4 opacity-70" strokeWidth={1.8} /> {it.label}
                     </Item>
                   ))}
@@ -222,7 +257,7 @@ function Palette({ open, onClose, toggleTheme }: { open: boolean; onClose: () =>
                 {c.incidents.length > 0 && (
                   <Command.Group heading="Incidents">
                     {c.incidents.slice(0, 12).map((i) => (
-                      <Item key={i.id} value={`${i.source} ${i.summary} ${i.id}`} onSelect={() => go(`${c.base}/incidents/${i.id}`)} hint={<span className="text-[11px] text-fg-3">{i.confidence}</span>}>
+                      <Item key={i.id} value={`${i.source} ${i.summary} ${i.id}`} onSelect={() => nav(`${c.base}/incidents/${i.id}`)} hint={<span className="text-[11px] text-fg-3">{i.confidence}</span>}>
                         <span className="font-mono text-[12px]">{i.source}</span>
                         <span className="truncate text-fg-3">{i.summary}</span>
                       </Item>
@@ -231,8 +266,8 @@ function Palette({ open, onClose, toggleTheme }: { open: boolean; onClose: () =>
                 )}
                 <Command.Group heading="Actions">
                   <Item onSelect={() => { toggleTheme(); onClose(); }}>Toggle light / dark theme</Item>
-                  {c.incidents[0] && <Item onSelect={() => go(`${c.base}/replay/${c.incidents.find((i) => i.confidence === "high")?.id ?? c.incidents[0].id}`)}>Replay the latest high-confidence attack</Item>}
-                  <Item onSelect={() => go("/docs")}>Open documentation</Item>
+                  {c.incidents[0] && <Item onSelect={() => nav(`${c.base}/replay/${c.incidents.find((i) => i.confidence === "high")?.id ?? c.incidents[0].id}`)}>Replay the latest high-confidence attack</Item>}
+                  <Item onSelect={() => nav("/docs")}>Open documentation</Item>
                 </Command.Group>
               </Command.List>
             </Command>

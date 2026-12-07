@@ -23,12 +23,12 @@ export function Shadow() {
         eyebrow={<Badge tone="outline" dot>{c.project?.mode === "shadow" ? "Active: nothing is enforced" : `Project is in ${c.project?.mode} mode`}</Badge>}
         actions={c.project?.mode === "shadow" && <ButtonLink href={c.base + "/mitigations"}>Review enforcement options</ButtonLink>}
       />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <Glass className="p-5"><Stat label="Would have mitigated" value={d.shadowWouldMitigate} tone="veyl" /></Glass>
-        <Glass className="p-5"><Stat label="Redundant, suppressed" value={d.shadowRedundant} hint="Vercel was already mitigating" /></Glass>
-        <Glass className="p-5"><Stat label="Allowed after decision" value={d.shadowAllowedAfter} hint="Lower bound, sensor-matched only" /></Glass>
-        <Glass className="p-5"><Stat label="Reviewed" value={reviewed.length} hint={`${c.incidents.length - reviewed.length} unreviewed`} /></Glass>
-        <Glass className="p-5"><Stat label="Reviewed false positives" value={fp} tone={fp ? "high" : undefined} hint={d.precision === null ? "Precision shown after 20 reviews" : `Precision ${Math.round(d.precision * 100)}%`} /></Glass>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
+        <Glass className="p-4 sm:p-5"><Stat label="Would have mitigated" value={d.shadowWouldMitigate} tone="veyl" /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Redundant, suppressed" value={d.shadowRedundant} hint="Vercel was already mitigating" /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Allowed after decision" value={d.shadowAllowedAfter} hint="Lower bound, sensor-matched only" /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Reviewed" value={reviewed.length} hint={`${c.incidents.length - reviewed.length} unreviewed`} /></Glass>
+        <Glass className="p-4 sm:p-5"><Stat label="Reviewed false positives" value={fp} tone={fp ? "high" : undefined} hint={d.precision === null ? "Precision shown after 20 reviews" : `Precision ${Math.round(d.precision * 100)}%`} /></Glass>
       </div>
       <Panel className="mt-4" title="Hypothetical decisions" sub="Each row was computed by the engine at the time shown. Your firewall's outcome is shown next to it, so redundant actions are visible.">
         {decisions.length === 0 ? (

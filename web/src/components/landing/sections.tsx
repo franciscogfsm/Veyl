@@ -21,14 +21,14 @@ function useDemo() {
 
 function Section({ id, eyebrow, title, lead, children, className }: { id?: string; eyebrow?: string; title: ReactNode; lead?: ReactNode; children?: ReactNode; className?: string }) {
   return (
-    <section id={id} className={cx("scroll-mt-24 px-5 py-24", className)}>
+    <section id={id} className={cx("scroll-mt-24 px-5 py-16 md:py-24", className)}>
       <div className="mx-auto max-w-5xl">
         <div className="stagger">
           {eyebrow && <p className="mb-3 text-[12px] font-medium tracking-[0.16em] text-steel uppercase">{eyebrow}</p>}
           <h2 className="max-w-3xl text-[clamp(28px,3.6vw,40px)] leading-[1.08] font-semibold tracking-[-0.04em] text-fg">{title}</h2>
-          {lead && <p className="mt-4 max-w-2xl text-[15.5px] leading-relaxed text-fg-3">{lead}</p>}
+          {lead && <p className="mt-4 max-w-2xl text-[14.5px] leading-relaxed md:text-[15.5px] text-fg-3">{lead}</p>}
         </div>
-        {children && <div className="mt-12">{children}</div>}
+        {children && <div className="mt-8 md:mt-12">{children}</div>}
       </div>
     </section>
   );
@@ -42,8 +42,8 @@ export function ProductPreview() {
   return (
     <Section id="product" eyebrow="Protection Delta" title={<>What did Veyl detect that your firewall <span className="text-veyl">missed</span>?</>} lead="Veyl reads what your firewall actually did and attributes every outcome to whoever acted. Threats Vercel already stopped are never counted as Veyl's. The headline number is what got through.">
       <div className="stagger grid gap-4 lg:grid-cols-[1.5fr_1fr]">
-        <Glass className="p-6">
-          {d ? <DeltaFlow {...(() => { const f = deltaFlows(d.delta); return { total: f.total, flows: f.flows }; })()} totalLabel="Suspicious sources" height={260} /> : <div className="skeleton h-65" />}
+        <Glass className="p-4 sm:p-6">
+          {d ? <DeltaFlow {...(() => { const f = deltaFlows(d.delta); return { total: f.total, flows: f.flows }; })()} totalLabel="Suspicious sources" height={220} /> : <div className="skeleton h-55" />}
           <p className="mt-4 text-[12px] text-fg-3">Real Veyl engine output on a labelled synthetic scenario. <Link href="/demo/delta" className="underline underline-offset-4 hover:text-fg-2">Open it in the demo</Link></p>
         </Glass>
         {agent ? <AgentCard inc={agent} /> : <div className="skeleton min-h-80 rounded-[14px]" />}
@@ -58,7 +58,7 @@ function AgentCard({ inc }: { inc: Incident }) {
       <div className="flex items-center gap-2"><Badge tone="high" dot>high</Badge><Badge tone="veyl">Partially mitigated</Badge></div>
       <p className="mt-3 font-mono text-[15px]">{inc.source}</p>
       <p className="mt-1 text-[13px] leading-relaxed text-fg-2">{inc.summary}</p>
-      <div className="mt-4 flex items-center justify-between">
+      <div className="mt-4 flex flex-wrap items-center justify-around gap-2">
         <ConfidenceDial score={inc.score} label="high confidence" size={150} />
         <Constellation counts={inc.families} size={150} />
       </div>

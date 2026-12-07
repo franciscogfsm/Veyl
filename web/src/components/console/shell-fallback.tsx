@@ -4,7 +4,7 @@ export function ShellFallback() {
     <div className="relative z-10 flex min-h-dvh" aria-busy>
       <div className="hidden w-[232px] shrink-0 border-r border-line p-4 lg:block">
         <div className="skeleton h-6 w-24" />
-        <div className="mt-8 space-y-2">{Array.from({ length: 9 }, (_, i) => <div key={i} className="skeleton h-7" />)}</div>
+        <div className="mt-8 space-y-2">{Array.from({ length: 5 }, (_, i) => <div key={i} className="skeleton h-7" />)}</div>
       </div>
       <div className="flex-1 p-8">
         <div className="skeleton h-7 w-56" />

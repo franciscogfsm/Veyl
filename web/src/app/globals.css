@@ -300,13 +300,9 @@ html {
   60%, 100% { background-position: 0% 0; }
 }
 
-/* Environment lights drift very slowly. Transform only, so it stays on the GPU. */
+/* The environment stays still: every glass surface blurs it, so moving it would re-blur them all on every frame. */
 .environment {
   inset: -8%;
-  animation: drift 26s ease-in-out infinite alternate;
-}
-@keyframes drift {
-  to { transform: translate3d(4%, 3%, 0) scale(1.08); }
 }
 
 /* Rotating light around a featured surface. */

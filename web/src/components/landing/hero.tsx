@@ -77,16 +77,16 @@ export function Hero() {
   const tilt = useTransform(scrollYProgress, [0, 0.35], [14, 0]);
   const scale = useTransform(scrollYProgress, [0, 0.35], [0.93, 1]);
   return (
-    <section ref={ref} className="relative px-5 pt-36 pb-16 md:pt-44">
+    <section ref={ref} className="relative px-5 pt-28 pb-12 md:pt-44 md:pb-16">
       <motion.div className="mx-auto max-w-5xl text-center" style={reduce ? undefined : { y: copyY, opacity: copyOpacity, filter: copyBlur }}>
         <div className="mb-7 flex justify-center">
-          <AnimatedMark size={56} />
+          <AnimatedMark size={48} />
         </div>
         <a href={GITHUB} className="rise group mx-auto mb-5 inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12px] text-fg-2 ring-1 ring-line-2 transition-[box-shadow,color] duration-300 hover:text-fg hover:ring-steel" style={d(150)}>
           <span className="pulse-dot size-1.5 rounded-full bg-steel" /> 100% open source · Apache-2.0
           <span className="flex items-center gap-1 border-l border-line-2 pl-2 text-fg-3 transition-colors group-hover:text-fg"><Github className="size-3" /> Star on GitHub <ArrowRight className="size-3 transition-transform duration-300 group-hover:translate-x-0.5" /></span>
         </a>
-        <h1 className="text-[clamp(44px,7.4vw,84px)] leading-[0.98] font-semibold tracking-[-0.055em] text-fg">
+        <h1 className="text-[clamp(40px,7.4vw,84px)] leading-[0.98] font-semibold tracking-[-0.055em] text-fg">
           {["Invisible", "by", "design."].map((w, i) => (
             <span key={w} className="word" style={d(250 + i * 110)}>
               <span className={i === 0 ? "sheen" : undefined}>{w}</span>{i < 2 && " "}
@@ -99,12 +99,12 @@ export function Hero() {
         <p className="rise mx-auto mt-4 max-w-xl text-[15px] leading-relaxed text-fg-3" style={d(520)}>
           Veyl enhances your existing firewall with behavioural security intelligence, without adding another component to your request path. Free, open source and self-hostable.
         </p>
-        <div className="rise mt-9 flex flex-wrap justify-center gap-3" style={d(640)}>
+        <div className="rise mt-8 flex flex-wrap justify-center gap-3 md:mt-9" style={d(640)}>
           <ButtonLink href="/login?mode=signup&next=/app/connect" variant="primary" size="lg">Connect Vercel <ArrowRight className="size-4" /></ButtonLink>
           <ButtonLink href="/demo" size="lg">Explore live demo</ButtonLink>
         </div>
       </motion.div>
-      <div className="rise mx-auto mt-20 max-w-5xl [perspective:1400px]" style={d(800)}>
+      <div className="rise mx-auto mt-12 max-w-5xl md:mt-20 [perspective:1400px]" style={d(800)}>
         <motion.div style={reduce ? undefined : { rotateX: tilt, scale, transformOrigin: "50% 0%" }}>
           <ArchitectureFlow />
         </motion.div>
@@ -140,7 +140,7 @@ export function ArchitectureFlow() {
 
   return (
     <div className="glass overflow-hidden p-2 sm:p-4">
-      <svg viewBox="0 0 900 300" className="h-auto w-full" role="img" aria-label="Requests flow from clients through the Vercel firewall to your app. Veyl sits beside the path, reads firewall telemetry and writes native policy. After a policy is applied, the autonomous agent is stopped at the firewall while people, AI assistants and crawlers continue.">
+      <div className="-mx-2 overflow-x-auto px-2 sm:mx-0 sm:px-0"><svg viewBox="0 0 900 300" className="h-auto w-full min-w-[620px] sm:min-w-0" role="img" aria-label="Requests flow from clients through the Vercel firewall to your app. Veyl sits beside the path, reads firewall telemetry and writes native policy. After a policy is applied, the autonomous agent is stopped at the firewall while people, AI assistants and crawlers continue.">
         <defs>
           <linearGradient id="gate" x1="0" x2="0" y1="0" y2="1">
             <stop offset="0" stopColor="var(--steel)" stopOpacity="0.5" />
@@ -203,7 +203,7 @@ export function ArchitectureFlow() {
         <motion.line x1={GATE + 14} x2={GATE + 14} y1={46} y2={60} stroke="var(--data-high)" strokeWidth={1.5} animate={{ opacity: phase >= 2 ? 1 : 0.15 }} />
         <text x={GATE - 22} y={58} textAnchor="end" fontSize={10.5} fill="var(--fg-3)">aggregates</text>
         <text x={GATE + 22} y={58} fontSize={10.5} fill={phase >= 2 ? "var(--data-high)" : "var(--fg-3)"}>native policy</text>
-      </svg>
+      </svg></div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-3 pt-3 text-[12.5px]">
         <motion.span key={phase} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="text-fg-2">{caption}</motion.span>
         <span className="text-fg-3">0 proxies · 0 DNS changes · 0 lines of code · 0 hops added</span>
