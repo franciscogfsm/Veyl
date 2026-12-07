@@ -42,7 +42,8 @@ function useAIConfig(live: boolean) {
   return state;
 }
 
-const cost = (a: { usage: Answer["usage"] }) => `${(a.usage.promptTokens + a.usage.completionTokens).toLocaleString("en-US")} tokens${a.usage.cost ? ` · $${a.usage.cost < 0.001 ? a.usage.cost.toFixed(5) : a.usage.cost.toFixed(4)}` : ""}`;
+const tokenCount = ({ promptTokens, completionTokens }: Answer["usage"]) => `${(promptTokens + completionTokens).toLocaleString("en-US")} tokens`;
+const cost = (a: Answer) => `${tokenCount(a.usage)}${a.usage.cost ? ` · $${a.usage.cost < 0.001 ? a.usage.cost.toFixed(5) : a.usage.cost.toFixed(4)}` : ""}`;
 
 /** Model text: section headings, **bold**, and [[inc_…]] / [[approvals]] / [[settings]] turned into buttons. Words fade in. */
 function AIText({ text, onNavigate }: { text: string; onNavigate?: () => void }) {
@@ -92,7 +93,7 @@ function Thinking({ label }: { label: string }) {
   );
 }
 
-type Story = { headline: string; happened: string; who: string; exposed: string; steps?: string[] };
+type Story = { headline: string; happened: string; who: string; exposed: string };
 type Explained = { story: Story; model: string; usage: Answer["usage"] };
 
 function Words({ text, delay = 0 }: { text: string; delay?: number }) {
@@ -144,7 +145,7 @@ export function IncidentStory({ inc }: { inc: Incident }) {
         {!ready ? (
           <motion.div key="setup" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-3">
             <p className="text-[18px] font-semibold tracking-[-0.01em] text-balance">Get this incident explained in plain words.</p>
-            <p className="mt-1 max-w-[65ch] text-[13px] text-fg-2">Plug in an OpenRouter key and Veyl&apos;s AI reads the evidence for you: what this source tried, what tool it looks like, whether anything was exposed and what to do. About $0.0004 per incident. The IP address is never sent.</p>
+            <p className="mt-1 max-w-[65ch] text-[13px] text-fg-2">Plug in an OpenRouter key to see what the source tried, which tool it resembles, and whether anything was exposed. The IP address is never sent.</p>
           </motion.div>
         ) : loading ? (
           <motion.div key="busy" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="mt-3 space-y-3">
@@ -165,20 +166,7 @@ export function IncidentStory({ inc }: { inc: Incident }) {
                 </motion.div>
               ))}
             </div>
-            {!!s.steps?.length && (
-              <div className="mt-4">
-                <h3 className="text-[11px] font-semibold tracking-[0.08em] text-fg-3 uppercase">What to do</h3>
-                <ol className="mt-1.5 grid gap-1.5 sm:grid-cols-3">
-                  {s.steps.map((step, i) => (
-                    <motion.li key={i} initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.45 + i * 0.08 }} className="flex gap-2 rounded-xl bg-accent-soft px-3 py-2 text-[12.5px] text-fg">
-                      <span className="grid size-5 shrink-0 place-items-center rounded-full bg-fg text-[11px] font-semibold text-bg tabular-nums">{i + 1}</span>
-                      <span className="min-w-0">{step}</span>
-                    </motion.li>
-                  ))}
-                </ol>
-              </div>
-            )}
-            {res && <p className="mt-3 text-[11px] text-fg-3">Written by {res.model} from Veyl&apos;s evidence · {cost(res)} · It explains the verdict and never changes it.</p>}
+            {res && <p className="mt-3 text-[11px] text-fg-3">Written by {res.model} from Veyl&apos;s evidence · {tokenCount(res.usage)} · It explains the verdict and never changes it.</p>}
           </motion.div>
         ) : null}
       </AnimatePresence>
