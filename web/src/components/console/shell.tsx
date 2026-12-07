@@ -93,7 +93,7 @@ export function Shell({ children }: { children: ReactNode }) {
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
-      if (!a || a.target || a.hasAttribute("download")) return;
+      if (!a || a.target || a.hasAttribute("download") || a.hasAttribute("data-next-navigation")) return;
       const url = new URL(a.href);
       if (url.origin !== location.origin || (url.pathname !== c.base && !url.pathname.startsWith(c.base + "/"))) return;
       e.preventDefault();
@@ -234,7 +234,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         </main>
       </div>
-      <AskVeyl />
+      <AskVeyl key={c.project?.id} />
       <nav aria-label="Quick navigation" className="fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom,0px))] z-30 lg:hidden">
         <div className="glass glass-strong mx-auto flex h-14 max-w-md items-stretch justify-around rounded-[18px]! px-1">
           {SECTIONS.map((s) => {

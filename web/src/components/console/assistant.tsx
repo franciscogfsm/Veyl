@@ -15,19 +15,31 @@ type AIConfig = { configured: boolean; model: string; defaultModel: string };
 type Answer = { text: string; model: string; usage: { promptTokens: number; completionTokens: number; cost: number } };
 
 // One shared copy of the AI settings, so the chat, the incident panel and Settings agree.
-let config: AIConfig | undefined;
+type ConfigState = { config?: AIConfig; error?: string };
+const initialConfigState: ConfigState = {};
+let configState = initialConfigState;
 const subs = new Set<() => void>();
-const setConfig = (c: AIConfig) => { config = c; subs.forEach((f) => f()); };
+const publishConfig = (state: ConfigState) => { configState = state; subs.forEach((f) => f()); };
+const setConfig = (c: AIConfig) => publishConfig({ config: c });
 let loading = false;
+function loadAIConfig() {
+  if (loading) return;
+  loading = true;
+  const previous = configState;
+  publishConfig({ config: previous.config });
+  const pending = configState;
+  void api<AIConfig>("/api/v1/ai").then(
+    (c) => { if (configState === pending) setConfig(c); },
+    (e) => { if (configState === pending) publishConfig({ error: e instanceof Error ? e.message : String(e) }); },
+  ).finally(() => { loading = false; });
+}
+
 function useAIConfig(live: boolean) {
-  const c = useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => config, () => undefined);
+  const state = useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => configState, () => initialConfigState);
   useEffect(() => {
-    if (live && !config && !loading) {
-      loading = true;
-      api<AIConfig>("/api/v1/ai").then(setConfig).catch(() => {}).finally(() => { loading = false; });
-    }
+    if (live && !configState.config && !configState.error) loadAIConfig();
   }, [live]);
-  return c;
+  return state;
 }
 
 const cost = (a: { usage: Answer["usage"] }) => `${(a.usage.promptTokens + a.usage.completionTokens).toLocaleString("en-US")} tokens${a.usage.cost ? ` · $${a.usage.cost < 0.001 ? a.usage.cost.toFixed(5) : a.usage.cost.toFixed(4)}` : ""}`;
@@ -48,7 +60,7 @@ function AIText({ text, onNavigate }: { text: string; onNavigate?: () => void })
     const to = tok === "approvals" ? ["/mitigations", "Review blocks waiting for approval"] : tok === "settings" ? ["/settings", "Open settings"] : tok.startsWith("inc_") ? [`/incidents/${tok}`, `Open incident ${tok.slice(4, 10)}`] : null;
     if (!to) return null;
     return (
-      <Link key={k} href={c.base + to[0]} onClick={onNavigate} className="mx-0.5 inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 align-baseline text-[12px] font-medium text-fg ring-1 ring-line-2 transition-colors hover:ring-steel">
+      <Link key={k} href={c.base + to[0]} data-next-navigation onClick={onNavigate} className="mx-0.5 inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 align-baseline text-[12px] font-medium text-fg ring-1 ring-line-2 transition-colors hover:ring-steel">
         {to[1]} <ArrowRight className="size-3" />
       </Link>
     );
@@ -98,7 +110,7 @@ const sections: [keyof Story, string][] = [["happened", "What happened"], ["who"
 /** The AI's read of an incident, at the top of its page. Runs on open when a key is set; the engine caches it per verdict. */
 export function IncidentStory({ inc }: { inc: Incident }) {
   const c = useConsole();
-  const cfg = useAIConfig(c.kind === "live");
+  const { config: cfg } = useAIConfig(c.kind === "live");
   const [res, setRes] = useState<Explained>();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
@@ -185,17 +197,22 @@ type Turn = { role: "user" | "assistant"; content: string; meta?: string; error?
 export function AskVeyl() {
   const c = useConsole();
   const toast = useToast();
-  const cfg = useAIConfig(c.kind === "live");
+  const { config: cfg, error: configError } = useAIConfig(c.kind === "live");
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
-  const end = useRef<HTMLDivElement>(null);
+  const transcript = useRef<HTMLDivElement>(null);
+  const sending = useRef(false);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [turns, busy]);
+  useEffect(() => {
+    const list = transcript.current;
+    if (open && list) list.scrollTop = list.scrollHeight;
+  }, [open, turns, busy]);
   useEffect(() => {
     if (!open) return;
-    input.current?.focus();
+    (input.current ?? closeButton.current)?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -204,8 +221,9 @@ export function AskVeyl() {
 
   const ask = async (question: string) => {
     const text = question.trim();
-    if (!text || busy) return;
-    const history = turns.filter((t) => !t.error).map(({ role, content }) => ({ role, content }));
+    if (!text || !cfg?.configured || sending.current) return;
+    sending.current = true;
+    const history = turns.filter((t, i) => !t.error && !(t.role === "user" && turns[i + 1]?.error)).slice(-4).map(({ role, content }) => ({ role, content }));
     setTurns((t) => [...t, { role: "user", content: text }]);
     setQ(""); setBusy(true);
     try {
@@ -215,8 +233,10 @@ export function AskVeyl() {
       const msg = e instanceof Error ? e.message : String(e);
       setTurns((t) => [...t, { role: "assistant", content: msg, error: true }]);
       if (/key/i.test(msg)) toast({ title: "AI assistant", body: msg, tone: "danger" });
+    } finally {
+      sending.current = false;
+      setBusy(false);
     }
-    setBusy(false);
   };
 
   return (
@@ -224,7 +244,7 @@ export function AskVeyl() {
       <AnimatePresence>
         {!open && (
           <motion.button
-            type="button" onClick={() => setOpen(true)} aria-label="Ask Veyl"
+            type="button" onClick={() => { loadAIConfig(); setOpen(true); }} aria-label="Ask Veyl"
             initial={{ opacity: 0, scale: 0.8, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.8, y: 8 }} whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }}
             className="ai-orb fixed right-[max(16px,env(safe-area-inset-right,0px))] bottom-[calc(84px+env(safe-area-inset-bottom,0px))] z-40 flex h-11 items-center gap-2 rounded-full pr-4 pl-3 text-[13px] font-medium text-fg lg:bottom-6"
           >
@@ -238,22 +258,27 @@ export function AskVeyl() {
             role="dialog" aria-label="Ask Veyl" aria-modal="false"
             initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 16, scale: 0.98 }} transition={{ type: "spring", stiffness: 420, damping: 34 }}
             style={{ transformOrigin: "bottom right" }}
-            className="glass glass-strong fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom,0px))] z-50 flex max-h-[min(640px,calc(100dvh-96px))] flex-col overflow-hidden rounded-[20px]! sm:inset-x-auto sm:right-[max(16px,env(safe-area-inset-right,0px))] sm:w-[400px] lg:bottom-6"
+            className={cx("fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom,0px))] z-50 flex max-h-[calc(100dvh-24px-env(safe-area-inset-bottom,0px))] flex-col overflow-hidden rounded-[20px] border border-line-2 bg-[var(--workspace-surface)] shadow-[var(--glass-shadow)] sm:inset-x-auto sm:right-[max(16px,env(safe-area-inset-right,0px))] sm:w-[min(400px,calc(100vw-32px))]", cfg?.configured && "h-[min(560px,calc(100dvh-48px))]")}
           >
-            <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+            <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-3">
               <span className="ai-orb relative grid size-7 place-items-center rounded-full"><Sparkles className="size-3.5 text-veyl" /></span>
               <div className="min-w-0 flex-1">
                 <p className="text-[13.5px] font-semibold">Ask Veyl</p>
-                <p className="truncate text-[11px] text-fg-3">{cfg?.configured ? `Answers from your incidents · ${cfg.model}` : "Needs an OpenRouter key"}</p>
+                <p className="truncate text-[11px] text-fg-3">{cfg?.configured ? `Answers from your incidents · ${cfg.model}` : cfg ? "Setup required" : configError ? "Connection unavailable" : "Checking connection…"}</p>
               </div>
-              {turns.length > 0 && <button type="button" onClick={() => setTurns([])} className="rounded-md px-2 py-1 text-[11.5px] text-fg-3 hover:bg-accent-soft hover:text-fg">Clear</button>}
-              <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="grid size-7 place-items-center rounded-md text-fg-3 hover:bg-accent-soft hover:text-fg"><X className="size-4" /></button>
+              {turns.length > 0 && <button type="button" disabled={busy} onClick={() => setTurns([])} className="rounded-md px-2 py-1 text-[11.5px] text-fg-3 hover:bg-accent-soft hover:text-fg disabled:opacity-40">Clear</button>}
+              <button ref={closeButton} type="button" onClick={() => setOpen(false)} aria-label="Close" className="grid size-7 place-items-center rounded-md text-fg-3 hover:bg-accent-soft hover:text-fg"><X className="size-4" /></button>
             </div>
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3" aria-live="polite">
-              {!cfg?.configured ? (
-                <div className="py-6 text-center">
-                  <p className="text-[13px] text-fg-2">Plug in your own OpenRouter key and ask anything about your traffic in plain words.</p>
-                  <Link href={c.base + "/settings"} onClick={() => setOpen(false)} className="mt-3 inline-flex items-center gap-1 text-[13px] font-medium text-fg underline underline-offset-2">Add a key in Settings <ArrowRight className="size-3.5" /></Link>
+            <div ref={transcript} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 [overflow-wrap:anywhere]" aria-live="polite">
+              {configError ? (
+                <div className="space-y-2 py-2">
+                  <p className="text-[13px] text-fg-2" role="alert">Couldn’t load the assistant settings. {configError}</p>
+                  <Button size="sm" onClick={loadAIConfig}>Retry</Button>
+                </div>
+              ) : !cfg ? <Thinking label="Checking the OpenRouter connection…" /> : !cfg.configured ? (
+                <div className="py-2">
+                  <p className="text-[13px] text-fg-2">Connect your OpenRouter account to ask questions about your incidents.</p>
+                  <Link href={c.base + "/settings#ai-assistant"} data-next-navigation onClick={() => setOpen(false)} className="mt-3 inline-flex items-center gap-1 text-[13px] font-medium text-fg underline underline-offset-2">Add an OpenRouter key <ArrowRight className="size-3.5" /></Link>
                 </div>
               ) : turns.length === 0 ? (
                 <div>
@@ -272,12 +297,11 @@ export function AskVeyl() {
                 ))
               )}
               {busy && <Thinking label="Looking through your incidents…" />}
-              <div ref={end} />
             </div>
             {cfg?.configured && (
-              <form onSubmit={(e) => { e.preventDefault(); void ask(q); }} className="flex items-end gap-2 border-t border-line p-3">
+              <form onSubmit={(e) => { e.preventDefault(); void ask(q); }} className="flex shrink-0 items-end gap-2 border-t border-line p-3">
                 <label htmlFor="ask-veyl-q" className="sr-only">Your question</label>
-                <textarea id="ask-veyl-q" ref={input} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void ask(q); } }} rows={1} maxLength={500} placeholder="How many attacks came from ARTEX?" className="max-h-28 min-h-9 flex-1 resize-none rounded-xl bg-transparent px-3 py-2 text-[13px] ring-1 ring-line-2 outline-none placeholder:text-fg-3 focus:ring-steel" />
+                <textarea id="ask-veyl-q" ref={input} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void ask(q); } }} rows={1} maxLength={500} placeholder="What needs my attention?" className="max-h-28 min-h-9 min-w-0 flex-1 resize-none rounded-xl bg-transparent px-3 py-2 text-[13px] ring-1 ring-line-2 outline-none placeholder:text-fg-3 focus:ring-steel" />
                 <Button type="submit" variant="primary" disabled={busy || !q.trim()} aria-label="Ask" className="h-9 w-9 px-0"><ArrowRight className="size-4" /></Button>
               </form>
             )}
@@ -299,7 +323,7 @@ const models = [
 export function AISettings() {
   const c = useConsole();
   const toast = useToast();
-  const cfg = useAIConfig(c.kind === "live");
+  const { config: cfg, error: configError } = useAIConfig(c.kind === "live");
   const [key, setKey] = useState("");
   const [model, setModel] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -315,11 +339,25 @@ export function AISettings() {
     }
     setBusy(false);
   };
+  const remove = async () => {
+    setBusy(true);
+    try {
+      setConfig(await api<AIConfig>("/api/v1/ai", { method: "DELETE" }));
+      toast({ title: "Key removed" });
+    } catch (e) {
+      toast({ title: "Couldn’t remove key", body: e instanceof Error ? e.message : String(e), tone: "danger" });
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
+    <section id="ai-assistant" className="scroll-mt-24">
     <Panel title="AI assistant" sub="Plain-language explanations and answers, using your own OpenRouter key.">
       {c.kind !== "live" ? <p className="text-[12.5px] text-fg-3">Not available in the demo.</p> : (
         <div className="space-y-3 text-[13px]">
-          <p className="flex items-center gap-2 text-fg-2"><span className={cx("size-1.5 rounded-full", cfg?.configured ? "bg-veyl" : "bg-fg-3")} />{cfg?.configured ? "Connected. The key is stored encrypted and never shown again." : "Not connected."}</p>
+          {configError ? <p className="text-fg-2" role="alert">Couldn’t load the assistant settings. <button type="button" className="underline underline-offset-2" onClick={loadAIConfig}>Retry</button></p> : (
+            <p className="flex items-center gap-2 text-fg-2"><span className={cx("size-1.5 rounded-full", cfg?.configured ? "bg-veyl" : "bg-fg-3")} />{cfg?.configured ? "Connected. The key is stored encrypted and never shown again." : cfg ? "Not connected." : "Checking connection…"}</p>
+          )}
           <div>
             <label htmlFor="ai-key" className="text-[12px] text-fg-3">{cfg?.configured ? "Replace key (optional)" : "OpenRouter API key"}</label>
             <input id="ai-key" type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-or-v1-…" className="mt-1 h-9 w-full rounded-xl bg-transparent px-3 font-mono text-[12.5px] ring-1 ring-line-2 outline-none focus:ring-steel" />
@@ -331,12 +369,13 @@ export function AISettings() {
             <p className="mt-1 text-[11.5px] text-fg-3">Any OpenRouter model id works. Explanations are cached per incident, so reopening one costs nothing.</p>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {cfg?.configured && <Button variant="ghost" onClick={async () => { setConfig(await api<AIConfig>("/api/v1/ai", { method: "DELETE" })); toast({ title: "Key removed" }); }}>Remove key</Button>}
+            {cfg?.configured && <Button variant="ghost" disabled={busy} onClick={remove}>Remove key</Button>}
             <Button variant="primary" disabled={busy || (!key && !cfg?.configured)} onClick={save}>{busy ? "Checking…" : cfg?.configured && !key ? "Save model" : "Save key"}</Button>
           </div>
           <p className="text-[11.5px] leading-relaxed text-fg-3">Sent to OpenRouter: incident evidence, request paths without query strings and user agents. Never sent: source IPs, request bodies, cookies or credentials. The AI can&apos;t block or unblock anything.</p>
         </div>
       )}
     </Panel>
+    </section>
   );
 }
