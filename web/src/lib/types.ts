@@ -27,6 +27,17 @@ export interface Observation {
   ja4?: string;
 }
 
+/** Every request one project served in one minute, counted from the Log Drain. */
+export interface TrafficMinute {
+  minute: string;
+  requests: number;
+  flagged: number;
+  blocked: number;
+  s4xx: number;
+  s5xx: number;
+  visitors: number;
+}
+
 /** A firewall-tagged request seen through the Log Drain. */
 export interface RequestSample {
   at: string;

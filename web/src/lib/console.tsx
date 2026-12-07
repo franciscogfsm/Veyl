@@ -5,7 +5,7 @@ import { ShellFallback } from "@/components/console/shell-fallback";
 import { useToast } from "@/components/ui/toast";
 import { getToken } from "@/lib/auth";
 import type {
-  AuditEntry, DeltaReport, DemoDataset, GuardEvidence, Health, Incident, Label, Mitigation, Mode, Observation, Project, SensorFamily, SensorRuleView, Snapshot,
+  AuditEntry, DeltaReport, DemoDataset, GuardEvidence, Health, Incident, Label, Mitigation, Mode, Observation, Project, SensorFamily, SensorRuleView, Snapshot, TrafficMinute,
 } from "@/lib/types";
 
 /** Everything a console screen needs. Implemented by the demo dataset and the live engine API. */
@@ -25,6 +25,7 @@ export interface ConsoleState {
   sensorRules: SensorRuleView[];
   trap?: string; // this project's robots.txt decoy path, when its rule fits
   guards: GuardEvidence[];
+  traffic: TrafficMinute[]; // live: per-minute requests from the Log Drain (empty without one)
   feed: Observation[];
   snapshots: Snapshot[];
   now: Date; // demo: replay clock; live: wall clock
@@ -132,7 +133,7 @@ function DemoProvider({ base, children }: { base: string; children: ReactNode })
     return {
       kind: "demo", base, ready: !!ds, error, project, projects: project ? [project] : [], health: ds?.health, incidents,
       delta: view?.delta, mitigations, audit: [...(mode === "shadow" ? ds?.audit ?? [] : ds?.enforce.audit ?? [])].reverse(),
-      families: ds?.sensors.families ?? [], sensorRules: ds?.sensors.rules ?? [], guards,
+      families: ds?.sensors.families ?? [], sensorRules: ds?.sensors.rules ?? [], guards, traffic: [],
       feed: (ds?.feed ?? []).filter((o) => new Date(o.end).getTime() <= now.getTime()),
       snapshots: ds?.snapshots ?? [], now, killed, demo: ds,
       getIncident: async (id) => incidents.find((i) => i.id === id),
@@ -177,7 +178,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 type Plan = { families: SensorFamily[]; rules: SensorRuleView[]; plan?: { trap?: string } };
-type Snap = { projects: Project[]; pid?: string; incidents: Incident[]; delta?: DeltaReport; mitigations: Mitigation[]; audit: AuditEntry[]; health?: { health: Health; killed: boolean }; plan: Plan; guards: GuardEvidence[] };
+type Snap = { projects: Project[]; pid?: string; incidents: Incident[]; delta?: DeltaReport; mitigations: Mitigation[]; audit: AuditEntry[]; health?: { health: Health; killed: boolean }; plan: Plan; guards: GuardEvidence[]; traffic?: TrafficMinute[] };
 
 /** Last good console data, so a reload paints instantly while fresh data loads. Cleared on sign-out. */
 export const CACHE_KEY = "veyl-console-cache";
@@ -204,6 +205,7 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
         id ? api<{ health: Health; killed: boolean }>(`/api/v1/projects/${id}/health`) : undefined,
         id ? api<Plan>(`/api/v1/projects/${id}/sensors/plan`) : undefined,
         id ? api<{ guards: GuardEvidence[] }>(`/api/v1/projects/${id}/guards`) : undefined,
+        id ? api<{ minutes: TrafficMinute[] }>(`/api/v1/projects/${id}/traffic`).catch(() => undefined) : undefined,
       ]);
     };
     try {
@@ -211,9 +213,9 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
       const guess = pidRef.current;
       const [ps, early] = await Promise.all([api<(Project & { health: Health })[]>("/api/v1/projects"), guess ? fetchFor(guess).catch(() => undefined) : undefined]);
       const id = guess && ps.some((p) => p.id === guess) ? guess : ps[0]?.id;
-      const [incidents, delta, mitigations, audit, health, plan, g] = id === guess && early ? early : await fetchFor(id);
+      const [incidents, delta, mitigations, audit, health, plan, g, tr] = id === guess && early ? early : await fetchFor(id);
       pidRef.current = id;
-      const next: Snap = { projects: ps, pid: id, incidents, delta, mitigations, audit, health, plan: plan ?? { families: [], rules: [] }, guards: g?.guards ?? [] };
+      const next: Snap = { projects: ps, pid: id, incidents, delta, mitigations, audit, health, plan: plan ?? { families: [], rules: [] }, guards: g?.guards ?? [], traffic: tr?.minutes ?? [] };
       setSnap(next);
       try { localStorage.setItem(CACHE_KEY, JSON.stringify(next)); } catch {} // quota: the cache is only a speed-up
       setError(undefined);
@@ -276,7 +278,7 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
     const post = (path: string, body?: unknown, method = "POST") => api(path, { method, body: body ? JSON.stringify(body) : undefined });
     return {
       kind: "live", base, ready, error, project, projects, health: health?.health, incidents, delta, mitigations, audit,
-      families: plan.families, sensorRules: plan.rules, trap: plan.plan?.trap, guards, feed: project ? feed.filter((o) => o.projectId === project.id) : feed, snapshots: [], now, killed: health?.killed ?? false,
+      families: plan.families, sensorRules: plan.rules, trap: plan.plan?.trap, guards, traffic: snap?.traffic ?? [], feed: project ? feed.filter((o) => o.projectId === project.id) : feed, snapshots: [], now, killed: health?.killed ?? false,
       getIncident: async (id) => (await api<{ incident: Incident }>(`/api/v1/incidents/${encodeURIComponent(id)}`)).incident,
       actions: {
         label: (id, l) => run(l ? `Labelled ${l}` : "Label cleared", () => post(`/api/v1/incidents/${id}/label`, { label: l })),

@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"testing"
+	"time"
 
 	"github.com/franciscogfsm/Veyl/engine/internal/model"
 )
@@ -23,7 +24,15 @@ not json
 	if len(logs) != 8 || lines != 10 {
 		t.Fatalf("parsed %d request lines of %d", len(logs), lines)
 	}
-	obs := NewNormalizer(100).Drain("veyl", "p", "", logs, RuleIndex{"rule_s": "veyl:sensor:secrets", "rule_g": "veyl:guard:secrets"})
+	var tr Traffic
+	obs := NewNormalizer(100).Drain("veyl", "p", "", logs, RuleIndex{"rule_s": "veyl:sensor:secrets", "rule_g": "veyl:guard:secrets"}, &tr)
+	total, flagged, blocked := int64(0), int64(0), int64(0)
+	for _, m := range tr.Minutes(time.Time{}) {
+		total, flagged, blocked = total+m.Requests, flagged+m.Flagged, blocked+m.Blocked
+	}
+	if total != 7 || flagged != 6 || blocked != 2 { // 8 request lines, one a duplicate; "/" is the only clean one
+		t.Fatalf("traffic: %d requests, %d flagged, %d blocked", total, flagged, blocked)
+	}
 	if len(obs) != 5 {
 		t.Fatalf("want 5 groups, got %+v", obs)
 	}
@@ -65,5 +74,22 @@ func BenchmarkParseDrain(b *testing.B) {
 	b.SetBytes(int64(len(buf)))
 	for b.Loop() {
 		ParseDrain(buf)
+	}
+}
+
+func TestTrafficWindow(t *testing.T) {
+	var tr Traffic
+	t0 := time.Date(2026, 12, 7, 4, 0, 0, 0, time.UTC)
+	for i := range 90 { // 90 minutes, one request each, plus an out-of-order late one
+		tr.add(t0.Add(time.Duration(i)*time.Minute), "1.1.1.1", 200, false, false)
+	}
+	tr.add(t0.Add(89*time.Minute+10*time.Second), "2.2.2.2", 404, true, false)
+	tr.add(t0, "3.3.3.3", 200, false, false) // too old: dropped
+	m := tr.Minutes(time.Time{})
+	if len(m) != 60 || !m[0].Minute.Equal(t0.Add(30*time.Minute)) {
+		t.Fatalf("want the last 60 minutes, got %d from %v", len(m), m[0].Minute)
+	}
+	if l := m[59]; l.Requests != 2 || l.Visitors != 2 || l.Flagged != 1 || l.S4xx != 1 {
+		t.Fatalf("last minute: %+v", l)
 	}
 }

@@ -76,7 +76,8 @@ func ParseDrain(body []byte) (logs []DrainLog, lines int) {
 // Veyl's sensor families locally (Vercel does not tag log-only matches), and requests the
 // firewall acted on keep Vercel's verdict. Requests that match nothing are dropped. A request
 // seen before (Vercel retries, several function log lines) counts once. trap is the decoy path.
-func (n *Normalizer) Drain(projectID, providerProjectID, trap string, logs []DrainLog, idx RuleIndex) []model.Observation {
+// Every request (matched or not) is also counted in tr when tr is not nil.
+func (n *Normalizer) Drain(projectID, providerProjectID, trap string, logs []DrainLog, idx RuleIndex, tr *Traffic) []model.Observation {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	byKey := map[string]int{}
@@ -97,9 +98,6 @@ func (n *Normalizer) Drain(projectID, providerProjectID, trap string, logs []Dra
 			appStatus = 0
 		}
 		family, local := sensor.Match(sensor.Request{RawPath: p.Path, UserAgent: ua, Status: appStatus}, trap)
-		if !local && p.WafAction == "" {
-			continue
-		}
 		req := l.RequestID
 		if req == "" {
 			req = l.ID
@@ -110,6 +108,12 @@ func (n *Normalizer) Drain(projectID, providerProjectID, trap string, logs []Dra
 			n.store(key, 1)
 		}
 		at := time.UnixMilli(max(p.Timestamp, l.Timestamp)).UTC()
+		if tr != nil {
+			tr.add(at, p.ClientIP, status, local || p.WafAction != "", acted)
+		}
+		if !local && p.WafAction == "" {
+			continue
+		}
 		path, _, _ := strings.Cut(p.Path, "?") // query strings can carry tokens
 		path = clip(path, 300)
 		o := model.Observation{ProjectID: projectID, Source: p.ClientIP, Host: p.Host, RuleID: p.WafRuleID, RuleName: idx[p.WafRuleID],

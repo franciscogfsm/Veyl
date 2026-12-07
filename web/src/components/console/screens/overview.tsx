@@ -6,6 +6,7 @@ import { AreaChart, Bar, DeltaFlow, Legend } from "@/components/charts/charts";
 import { ConfBadge, DeltaBadge, Loading, PageHeader, TextLink, activitySeries } from "@/components/console/common";
 import { DrainCard } from "@/components/console/drain";
 import { ExposedAlert, exposedFrom } from "@/components/console/requests";
+import { TrafficPanel } from "@/components/console/traffic";
 import { Badge, Button, ButtonLink, Glass, Panel, Stat } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
 import { ago, dur, fam, n } from "@/lib/format";
@@ -66,6 +67,7 @@ export function Overview() {
         <Glass className="p-4 sm:p-5"><Stat label="Shadow decisions" value={d.shadowWouldMitigate} hint={`≥ ${n(d.shadowAllowedAfter)} matched requests allowed after Veyl would have blocked`} /></Glass>
         <Glass className="p-4 sm:p-5"><Stat label="Open incidents" value={c.incidents.filter((i) => i.status === "open").length} hint={`${c.incidents.filter((i) => i.confidence === "high").length} high confidence`} /></Glass>
       </div>
+      <div className="mt-4"><TrafficPanel /></div>
       <div className="mt-4 grid gap-4 lg:grid-cols-2 2xl:grid-cols-12">
         <Panel className="2xl:col-span-5" title="Protection Delta" sub="Suspicious sources, by what happened to them" action={<TextLink href={c.base + "/delta"}>Details</TextLink>}>
           <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={180} />

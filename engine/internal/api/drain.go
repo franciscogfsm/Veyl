@@ -152,3 +152,11 @@ func (s *Server) testDrain(w http.ResponseWriter, r *http.Request, p principal) 
 	}
 	writeJSON(w, 200, map[string]bool{"delivered": true})
 }
+
+func (s *Server) traffic(w http.ResponseWriter, r *http.Request, p principal) {
+	rec, _, ok := s.project(w, r, p)
+	if !ok {
+		return
+	}
+	writeJSON(w, 200, map[string]any{"minutes": s.Eng.Traffic(rec.ID)})
+}

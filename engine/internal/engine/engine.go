@@ -109,6 +109,7 @@ type runtime struct {
 	read     *vercel.Client
 	write    *vercel.Client
 	norm     *telemetry.Normalizer
+	traffic  telemetry.Traffic // every request, per minute, from the Log Drain
 	idx      telemetry.RuleIndex
 	cfgAt    time.Time
 	lastPoll time.Time
@@ -450,7 +451,7 @@ func (e *Engine) IngestDrain(ctx context.Context, id string, logs []telemetry.Dr
 	r.mu.Lock()
 	rec, idx := r.rec, r.idx
 	r.mu.Unlock()
-	obs := r.norm.Drain(rec.ID, rec.ProviderProjectID, sensor.TrapPath(rec.ID), logs, idx)
+	obs := r.norm.Drain(rec.ID, rec.ProviderProjectID, sensor.TrapPath(rec.ID), logs, idx, &r.traffic)
 	e.process(ctx, r, rec, obs, now)
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -467,6 +468,17 @@ func (e *Engine) IngestDrain(ctx context.Context, id string, logs []telemetry.Dr
 		r.health.Drain.Requests += o.Count
 	}
 	return true
+}
+
+// Traffic returns the project's per-minute request counts for the last hour (Log Drain only).
+func (e *Engine) Traffic(id string) []telemetry.TrafficMinute {
+	e.mu.RLock()
+	r := e.proj[id]
+	e.mu.RUnlock()
+	if r == nil {
+		return []telemetry.TrafficMinute{}
+	}
+	return r.traffic.Minutes(e.Now().Add(-time.Hour))
 }
 
 // SetDrain records a drain Veyl just created (d) or removed (nil).

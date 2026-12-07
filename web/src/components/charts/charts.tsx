@@ -275,7 +275,7 @@ export function ConfidenceDial({ score, label, size = 168 }: { score: number; la
   };
   const color = score >= 60 ? "var(--data-high)" : score >= 35 ? "var(--data-veyl)" : "var(--fg-3)";
   return (
-    <svg viewBox="0 0 160 96" width={size} height={size * 0.6} role="img" aria-label={`Risk score ${Math.round(score)} of 100, ${label}`}>
+    <svg viewBox="0 0 160 112" width={size} height={size * 0.7} role="img" aria-label={`Risk score ${Math.round(score)} of 100, ${label}`}>
       <path d="M16 80 A64 64 0 0 1 144 80" fill="none" stroke="var(--line-2)" strokeWidth={7} strokeLinecap="round" />
       <motion.path
         d="M16 80 A64 64 0 0 1 144 80"
@@ -294,7 +294,7 @@ export function ConfidenceDial({ score, label, size = 168 }: { score: number; la
       <text x={80} y={70} textAnchor="middle" fontSize={26} fontWeight={600} fill="var(--fg)" className="tabular" letterSpacing="-0.04em">
         {Math.round(score)}
       </text>
-      <text x={80} y={90} textAnchor="middle" fontSize={10.5} fill="var(--fg-3)" style={{ textTransform: "uppercase", letterSpacing: "0.12em" }}>
+      <text x={80} y={106} textAnchor="middle" fontSize={10.5} fill="var(--fg-3)" style={{ textTransform: "uppercase", letterSpacing: "0.12em" }}>
         {label}
       </text>
     </svg>

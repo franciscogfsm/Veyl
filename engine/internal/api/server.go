@@ -108,6 +108,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/projects/{id}/drain", auth(s.enableDrain))
 	mux.HandleFunc("DELETE /api/v1/projects/{id}/drain", auth(s.disableDrain))
 	mux.HandleFunc("POST /api/v1/projects/{id}/drain/test", auth(s.testDrain))
+	mux.HandleFunc("GET /api/v1/projects/{id}/traffic", auth(s.traffic))
 	mux.HandleFunc("PUT /api/v1/projects/{id}/allowlist", auth(s.setAllowlist))
 	mux.HandleFunc("POST /api/v1/projects/{id}/killswitch", auth(s.kill))
 	mux.HandleFunc("DELETE /api/v1/projects/{id}/killswitch", auth(s.release))
