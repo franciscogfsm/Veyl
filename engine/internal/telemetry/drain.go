@@ -13,7 +13,8 @@ import (
 )
 
 // DrainLog is one Vercel Log Drain entry. Only request metadata is decoded: the log message,
-// query strings, headers other than the user agent, and bodies are never read or kept.
+// headers other than the user agent and referer, and bodies are never read. Query strings and
+// the referer are matched, never kept.
 type DrainLog struct {
 	ID        string `json:"id"`
 	ProjectID string `json:"projectId"`
@@ -27,7 +28,9 @@ type DrainLog struct {
 		Path       string   `json:"path"`
 		StatusCode int      `json:"statusCode"`
 		UserAgent  []string `json:"userAgent"`
+		Referer    string   `json:"referer"`
 		ClientIP   string   `json:"clientIp"`
+		Bytes      int64    `json:"responseByteSize"`
 		WafAction  string   `json:"wafAction"`
 		WafRuleID  string   `json:"wafRuleId"`
 	} `json:"proxy"`
@@ -98,7 +101,11 @@ func (n *Normalizer) Drain(projectID, providerProjectID, trap string, logs []Dra
 		if acted { // the firewall answered, not the app: status-based families don't apply
 			appStatus = 0
 		}
-		hit := sigs.Match(sensor.Request{RawPath: p.Path, UserAgent: ua, Status: appStatus}, trap)
+		hit := sigs.Match(sensor.Request{RawPath: p.Path, UserAgent: ua, Status: appStatus, Method: p.Method, Referer: clip(p.Referer, 2000)}, trap)
+		// A Veyl log rule saw headers the drain does not carry; it wins when it is the more decisive family.
+		if f, ok := sensor.FamilyFromRuleName(idx[p.WafRuleID]); ok && p.WafAction == "log" && hit.Family != "" && sigs.Rank(f) > sigs.Rank(hit.Family) {
+			hit = sigs.Hit{Family: f}
+		}
 		family, local := hit.Family, hit.Family != ""
 		req := l.RequestID
 		if req == "" {
@@ -120,7 +127,7 @@ func (n *Normalizer) Drain(projectID, providerProjectID, trap string, logs []Dra
 		path = clip(path, 300)
 		o := model.Observation{ProjectID: projectID, Source: p.ClientIP, Host: p.Host, RuleID: p.WafRuleID, RuleName: idx[p.WafRuleID],
 			Outcome: outcome(p.WafAction), Count: 1, Start: at, End: at,
-			Method: clip(p.Method, 10), Path: path, Status: status, UserAgent: ua, JA4: clip(l.JA4, 100),
+			Method: clip(p.Method, 10), Path: path, Status: status, Bytes: max(p.Bytes, 0), UserAgent: ua, JA4: clip(l.JA4, 100),
 			Tool: sensor.Tool(sensor.Request{RawPath: p.Path, UserAgent: ua}), Payload: sensor.Payload(p.Path), Sig: hit.Name}
 		if local && !acted {
 			o.Kind, o.Family, o.Outcome = model.KindSensor, family, model.OutcomeLogged
@@ -141,7 +148,7 @@ func (n *Normalizer) Drain(projectID, providerProjectID, trap string, logs []Dra
 			x := &out[i]
 			x.Count++
 			x.Start, x.End = minTime(x.Start, at), maxTime(x.End, at)
-			x.UserAgent, x.JA4 = ua, o.JA4
+			x.UserAgent, x.JA4, x.Bytes = ua, o.JA4, o.Bytes
 			if o.Tool != "" {
 				x.Tool = o.Tool
 			}

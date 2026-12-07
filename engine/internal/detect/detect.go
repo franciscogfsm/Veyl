@@ -298,7 +298,7 @@ func (e *Engine) Process(tenant, projectID string, obs []model.Observation, now 
 			}
 		}
 		if o.Path != "" {
-			addSample(s, model.RequestSample{At: o.End, Method: o.Method, Path: o.Path, Status: o.Status,
+			addSample(s, model.RequestSample{At: o.End, Method: o.Method, Path: o.Path, Status: o.Status, Bytes: o.Bytes,
 				UserAgent: o.UserAgent, JA4: o.JA4, Family: o.Family, Tool: o.Tool, Payload: o.Payload, Sig: o.Sig, Outcome: o.Outcome, Count: o.Count})
 		}
 		if s.incident != nil {
@@ -1082,6 +1082,10 @@ func scoreOf(sigs []model.Signal) (float64, model.Confidence) {
 		return total, model.ConfMedium
 	case total >= 35 && len(classes) >= 2:
 		return total, model.ConfMedium
+	// A self-named attack tool that kept going (10+ requests) and probed something: shown for review
+	// even when the site answered 200 throughout (WPScan on a WordPress site).
+	case total >= 25 && classes["content"] && signalWeight(sigs, "tooling") >= 10:
+		return total, model.ConfMedium
 	case total >= 15:
 		return total, model.ConfLow
 	}
@@ -1245,6 +1249,15 @@ func hasSignal(s []model.Signal, id string) bool {
 		}
 	}
 	return false
+}
+
+func signalWeight(s []model.Signal, id string) float64 {
+	for _, x := range s {
+		if x.ID == id {
+			return x.Weight
+		}
+	}
+	return 0
 }
 
 func appendTimeline(inc *model.Incident, t model.TimelineEntry) {

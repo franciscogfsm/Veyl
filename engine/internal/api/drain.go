@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/franciscogfsm/Veyl/engine/internal/engine"
 	"github.com/franciscogfsm/Veyl/engine/internal/telemetry"
@@ -158,5 +159,34 @@ func (s *Server) traffic(w http.ResponseWriter, r *http.Request, p principal) {
 	if !ok {
 		return
 	}
-	writeJSON(w, 200, map[string]any{"minutes": s.Eng.Traffic(rec.ID)})
+	q := r.URL.Query()
+	if q.Get("from") == "" {
+		writeJSON(w, 200, map[string]any{"minutes": s.Eng.Traffic(rec.ID), "step": 60})
+		return
+	}
+	from, to, err := timeRange(q, s.Eng.Now(), time.Hour)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if to.IsZero() {
+		to = s.Eng.Now()
+	}
+	step := trafficStep(to.Sub(from))
+	mins, err := s.Eng.TrafficRange(rec.ID, from, to, step)
+	if err != nil {
+		writeErr(w, 500, "could not read traffic history")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"minutes": mins, "step": int(step.Seconds())})
+}
+
+// trafficStep keeps a chart near 360 points or fewer whatever the range.
+func trafficStep(span time.Duration) time.Duration {
+	for _, s := range []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 6 * time.Hour} {
+		if span/s <= 360 {
+			return s
+		}
+	}
+	return 24 * time.Hour
 }

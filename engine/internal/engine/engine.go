@@ -481,6 +481,34 @@ func (e *Engine) Traffic(id string) []telemetry.TrafficMinute {
 	return r.traffic.Minutes(e.Now().Add(-time.Hour))
 }
 
+// SaveTraffic writes the recent per-minute counts of project id ("" = all) to the store, so
+// traffic history survives restarts. Re-saving is harmless: stored minutes only grow.
+func (e *Engine) SaveTraffic(id string) {
+	e.mu.RLock()
+	var rs []*runtime
+	for k, r := range e.proj {
+		if id == "" || k == id {
+			rs = append(rs, r)
+		}
+	}
+	e.mu.RUnlock()
+	since := e.Now().Add(-10 * time.Minute) // late drain deliveries can still land in recent minutes
+	for _, r := range rs {
+		r.mu.Lock()
+		rec := r.rec
+		r.mu.Unlock()
+		if err := e.Store.PutTraffic(rec.TenantID, rec.ID, r.traffic.Minutes(since)); err != nil {
+			e.Log.Warn("save traffic", "project", rec.ID, "err", err)
+		}
+	}
+}
+
+// TrafficRange returns stored counts for project id in [from, to), summed per step.
+func (e *Engine) TrafficRange(id string, from, to time.Time, step time.Duration) ([]telemetry.TrafficMinute, error) {
+	e.SaveTraffic(id) // include the minutes still only in memory
+	return e.Store.Traffic(id, from, to, step)
+}
+
 // SetDrain records a drain Veyl just created (d) or removed (nil).
 func (e *Engine) SetDrain(id string, d *vercel.Drain) {
 	e.mu.RLock()
@@ -604,8 +632,10 @@ func (e *Engine) Run(ctx context.Context) {
 		case <-ctx.Done():
 			close(jobs)
 			wg.Wait()
+			e.SaveTraffic("")
 			return
 		case <-reconcile.C:
+			e.SaveTraffic("")
 			go func() {
 				for _, err := range e.Mit.Reconcile(ctx) {
 					e.Log.Warn("reconcile", "err", err)

@@ -1,6 +1,8 @@
 package store
 
 import (
+	"bytes"
+	"compress/flate"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -11,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -24,6 +27,7 @@ import (
 
 	"github.com/franciscogfsm/Veyl/engine/internal/audit"
 	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/telemetry"
 	_ "modernc.org/sqlite" // pure Go: no CGO, runs in the distroless static image
 )
 
@@ -32,11 +36,16 @@ var migrations embed.FS
 
 // Retention policy, applied by Maintain.
 const (
-	IncidentRetention   = 30 * 24 * time.Hour
+	IncidentRetention   = 365 * 24 * time.Hour // source IPs are scrambled after PseudonymizeAfter
+	TrafficRetention    = 400 * 24 * time.Hour
 	PseudonymizeAfter   = 7 * 24 * time.Hour
-	MitigationRetention = 30 * 24 * time.Hour
+	MitigationRetention = 365 * 24 * time.Hour
 	AuditRetention      = 365 * 24 * time.Hour
 )
+
+// MaxIncidents caps stored incidents whatever the traffic (a botnet opens one per IP): about
+// 1.5 KB each compressed, so the table stays under roughly 300 MB. The oldest go first.
+var MaxIncidents = 200_000
 
 const (
 	batchMax   = 512                    // rows per write transaction
@@ -286,7 +295,7 @@ func (s *SQLite) writeBatch(incs map[string]*model.Incident, auds []*audit.Entry
 		if err != nil {
 			return err
 		}
-		if _, err := pi.Exec(i.ID, i.TenantID, i.ProjectID, i.Status, ms(i.LastSeen), doc); err != nil {
+		if _, err := pi.Exec(i.ID, i.TenantID, i.ProjectID, i.Status, ms(i.LastSeen), pack(doc)); err != nil {
 			return err
 		}
 	}
@@ -411,7 +420,7 @@ func (s *SQLite) DeleteProject(tenant, id string) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	for _, t := range []string{"incidents", "mitigations"} {
+	for _, t := range []string{"incidents", "mitigations", "traffic"} {
 		if _, err := tx.Exec(`DELETE FROM `+t+` WHERE project_id = ? AND tenant_id = ?`, id, tenant); err != nil {
 			return err
 		}
@@ -455,6 +464,124 @@ func (s *SQLite) ListMitigations() ([]model.Mitigation, error) {
 		if err := json.Unmarshal(doc, &m); err != nil {
 			return nil, err
 		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// ListIncidents returns the tenant's stored incidents last seen in [from, to), newest first.
+// project "" means every project; a zero to means now.
+func (s *SQLite) ListIncidents(tenant, project string, from, to time.Time, limit int) ([]model.Incident, error) {
+	s.flush() // include writes still waiting in the batch queue
+	if to.IsZero() {
+		to = time.Now()
+	}
+	rows, err := s.r.Query(`SELECT doc FROM incidents WHERE tenant_id = ? AND (? = '' OR project_id = ?) AND last_seen >= ? AND last_seen < ?
+		ORDER BY last_seen DESC LIMIT ?`, tenant, project, project, ms(from), ms(to), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Incident
+	for rows.Next() {
+		var doc []byte
+		if err := rows.Scan(&doc); err != nil {
+			return nil, err
+		}
+		var i model.Incident
+		if json.Unmarshal(unpack(doc), &i) == nil {
+			out = append(out, i)
+		}
+	}
+	return out, rows.Err()
+}
+
+// MitigationHistory returns the tenant's mitigations (any status) active at some point in
+// [from, to), newest first.
+func (s *SQLite) MitigationHistory(tenant, project string, from, to time.Time, limit int) ([]model.Mitigation, error) {
+	rows, err := s.r.Query(`SELECT doc FROM mitigations WHERE tenant_id = ? AND (? = '' OR project_id = ?) AND expires_at >= ?`,
+		tenant, project, project, ms(from))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Mitigation
+	for rows.Next() {
+		var doc []byte
+		var m model.Mitigation
+		if err := rows.Scan(&doc); err != nil {
+			return nil, err
+		}
+		if json.Unmarshal(doc, &m) == nil && (to.IsZero() || m.CreatedAt.Before(to)) {
+			out = append(out, m)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, rows.Err()
+}
+
+// GetIncident returns one stored incident.
+func (s *SQLite) GetIncident(tenant, id string) (model.Incident, error) {
+	s.flush()
+	var doc []byte
+	var i model.Incident
+	err := s.r.QueryRow(`SELECT doc FROM incidents WHERE id = ? AND tenant_id = ?`, id, tenant).Scan(&doc)
+	if errors.Is(err, sql.ErrNoRows) {
+		return i, ErrNotFound
+	}
+	if err != nil {
+		return i, err
+	}
+	return i, json.Unmarshal(unpack(doc), &i)
+}
+
+// PutTraffic saves per-minute counts. Re-saving a minute keeps the larger count, so a minute
+// that was only partly counted again after a restart never shrinks.
+func (s *SQLite) PutTraffic(tenant, project string, mins []telemetry.TrafficMinute) error {
+	if len(mins) == 0 {
+		return nil
+	}
+	tx, err := s.w.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, m := range mins {
+		if _, err := tx.Exec(`INSERT INTO traffic(project_id, tenant_id, minute, requests, flagged, blocked, s4xx, s5xx, visitors)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id, minute) DO UPDATE SET
+			requests=max(requests, excluded.requests), flagged=max(flagged, excluded.flagged), blocked=max(blocked, excluded.blocked),
+			s4xx=max(s4xx, excluded.s4xx), s5xx=max(s5xx, excluded.s5xx), visitors=max(visitors, excluded.visitors)`,
+			project, tenant, ms(m.Minute), m.Requests, m.Flagged, m.Blocked, m.S4xx, m.S5xx, m.Visitors); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Traffic sums stored counts in [from, to) into buckets of step. Visitors is the busiest
+// minute's count in each bucket (distinct IPs are not kept, so they cannot be summed).
+func (s *SQLite) Traffic(project string, from, to time.Time, step time.Duration) ([]telemetry.TrafficMinute, error) {
+	st := step.Milliseconds()
+	if st <= 0 {
+		st = time.Minute.Milliseconds()
+	}
+	rows, err := s.r.Query(`SELECT (minute / ?) * ?, sum(requests), sum(flagged), sum(blocked), sum(s4xx), sum(s5xx), max(visitors)
+		FROM traffic WHERE project_id = ? AND minute >= ? AND minute < ? GROUP BY 1 ORDER BY 1`, st, st, project, ms(from), ms(to))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []telemetry.TrafficMinute{}
+	for rows.Next() {
+		var at int64
+		var m telemetry.TrafficMinute
+		if err := rows.Scan(&at, &m.Requests, &m.Flagged, &m.Blocked, &m.S4xx, &m.S5xx, &m.Visitors); err != nil {
+			return nil, err
+		}
+		m.Minute = fromMs(at)
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -554,7 +681,7 @@ func (s *SQLite) DeleteTenantData(tenant string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, t := range []string{"connections", "projects", "incidents", "mitigations", "audit_log", "memberships"} {
+	for _, t := range []string{"connections", "projects", "incidents", "mitigations", "traffic", "audit_log", "memberships"} {
 		if _, err := tx.Exec(`DELETE FROM `+t+` WHERE tenant_id = ?`, tenant); err != nil {
 			return err
 		}
@@ -603,6 +730,8 @@ func (s *SQLite) Maintain(now time.Time) error {
 		{`DELETE FROM mitigations WHERE status NOT IN ('proposed', 'approved', 'applied') AND expires_at < ?`, ms(now.Add(-MitigationRetention))},
 		{`DELETE FROM audit_log WHERE at < ?`, ms(now.Add(-AuditRetention))},
 		{`DELETE FROM sessions WHERE expires_at <= ?`, ms(now)},
+		{`DELETE FROM traffic WHERE minute < ?`, ms(now.Add(-TrafficRetention))},
+		{`DELETE FROM incidents WHERE last_seen <= (SELECT last_seen FROM incidents ORDER BY last_seen DESC LIMIT 1 OFFSET ?)`, int64(MaxIncidents)},
 	} {
 		if _, err := s.w.Exec(q.sql, q.arg); err != nil {
 			return err
@@ -636,7 +765,10 @@ func (s *SQLite) pseudonymize(now time.Time) error {
 		if err != nil {
 			return err
 		}
-		type row struct{ id, doc string }
+		type row struct {
+			id  string
+			doc []byte
+		}
 		var batch []row
 		for rows.Next() {
 			var r row
@@ -658,7 +790,7 @@ func (s *SQLite) pseudonymize(now time.Time) error {
 			return err
 		}
 		for _, r := range batch {
-			if _, err := tx.Exec(`UPDATE incidents SET doc = ?, pseudonymized = 1 WHERE id = ?`, Pseudonymize(r.doc, key), r.id); err != nil {
+			if _, err := tx.Exec(`UPDATE incidents SET doc = ?, pseudonymized = 1 WHERE id = ?`, pack([]byte(Pseudonymize(string(unpack(r.doc)), key))), r.id); err != nil {
 				tx.Rollback()
 				return err
 			}
@@ -683,6 +815,28 @@ func Pseudonymize(doc string, key []byte) string {
 	// Boundaries stop 1.2.3.4 from matching inside 1.2.3.45.
 	re := regexp.MustCompile(`(^|[^0-9A-Fa-f:.])` + regexp.QuoteMeta(head.Source) + `($|[^0-9A-Fa-f:.])`)
 	return re.ReplaceAllString(doc, "${1}"+pseudo+"${2}")
+}
+
+// Incident documents are stored deflated behind a zero byte (JSON never starts with one);
+// rows written before compression stay plain JSON and are read as they are.
+func pack(doc []byte) []byte {
+	var b bytes.Buffer
+	b.WriteByte(0)
+	w, _ := flate.NewWriter(&b, flate.BestSpeed)
+	w.Write(doc)
+	w.Close()
+	return b.Bytes()
+}
+
+func unpack(doc []byte) []byte {
+	if len(doc) == 0 || doc[0] != 0 {
+		return doc
+	}
+	out, err := io.ReadAll(flate.NewReader(bytes.NewReader(doc[1:])))
+	if err != nil {
+		return nil
+	}
+	return out
 }
 
 // Backup writes a consistent snapshot (VACUUM INTO, safe under concurrent writes) to dir

@@ -53,6 +53,7 @@ type Observation struct {
 	Method    string `json:"method,omitempty"`
 	Path      string `json:"path,omitempty"`
 	Status    int    `json:"status,omitempty"`
+	Bytes     int64  `json:"bytes,omitempty"` // response size; equal sizes on different paths mean one fallback page
 	UserAgent string `json:"userAgent,omitempty"`
 	JA4       string `json:"ja4,omitempty"`
 	Tool      string `json:"tool,omitempty"`    // client software named by its agent or payload grammar (sensor.Tool)
@@ -66,6 +67,7 @@ type RequestSample struct {
 	Method    string    `json:"method"`
 	Path      string    `json:"path"`
 	Status    int       `json:"status,omitempty"`
+	Bytes     int64     `json:"bytes,omitempty"`
 	UserAgent string    `json:"userAgent,omitempty"`
 	JA4       string    `json:"ja4,omitempty"`
 	Family    string    `json:"family,omitempty"`

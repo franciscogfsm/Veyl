@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -49,6 +50,22 @@ func anyOf(typ, op string, values ...string) []vercel.ConditionGroup {
 // PCRE/RE2 common subset so the same expression is unit-tested in Go and runs in Vercel's WAF.
 // No inline flags: Vercel rejects "(?i)" as an invalid rule (verified 2026-12-07); its operators are case-insensitive.
 const PayloadPattern = `(\bunion\b[\s\S]{0,40}\bselect\b|'\s*(or|and)\s*'?\d*'?\s*=|\b(or|and)\s+\d+\s*=\s*\d+|\b(sleep|benchmark|pg_sleep)\s*\(|waitfor\s+delay|<\s*script|<[^>]*\son[a-z]+\s*=|javascript\s*:|\{\{[^}]*\}\}|\$\{[^}]*\}|<%=|169\.254\.169\.254|metadata\.google\.internal|\b(file|php|gopher|dict|expect)://|\.\./|/etc/passwd|/proc/self/)`
+
+// HeaderPayloadPattern matches injection syntax in headers whose legitimate values are tokens
+// ("en-US,en;q=0.9", "example.com:443"): any quote, bracket, shell or template character is an attack.
+const HeaderPayloadPattern = "['\"<>$(){}`|\\\\]|\\.\\./"
+
+// AlgNonePattern matches the base64 of an unsigned JWT header ({"alg":"none"} and {"typ":"JWT","alg":"none"});
+// Vercel operators are case-insensitive, so "None" and "NONE" match too.
+const AlgNonePattern = `eyJhbGciOiJub25l|eyJ0eXAiOiJKV1QiLCJhbGciOiJub25l`
+
+func headerRe(pattern string, keys ...string) []vercel.ConditionGroup {
+	gs := make([]vercel.ConditionGroup, 0, len(keys))
+	for _, k := range keys {
+		gs = append(gs, vercel.ConditionGroup{Conditions: []vercel.Condition{{Type: "header", Key: k, Op: "re", Value: pattern}}})
+	}
+	return gs
+}
 
 func queryPayload(keys ...string) []vercel.ConditionGroup {
 	gs := make([]vercel.ConditionGroup, 0, len(keys))
@@ -117,20 +134,23 @@ var Families = []Family{
 	{
 		// AI pentest agents (ARTEX tuned, Strix, XBOW) test vulnerabilities on real endpoints through
 		// parameters rather than guessing files. Query conditions need a key, so the most common
-		// parameter names carry one PCRE each; the Authorization header catches unsigned JWTs.
+		// parameter names carry one PCRE each. Unsigned JWTs moved to framework_probe: they are not lookalikes.
 		ID: "exploit_payload", Title: "Exploit payloads in parameters", Weight: 22, Value: 8, Experimental: true, Promotable: true, Lookalike: true,
-		Description: "SQL injection, XSS, template injection, SSRF and file-wrapper payloads in common query parameters, and unsigned (alg none) JWTs.",
-		Groups: join(
-			queryPayload("id", "q", "query", "search", "s", "url", "redirect", "next", "file", "page", "path", "callback"),
-			[]vercel.ConditionGroup{{Conditions: []vercel.Condition{{Type: "header", Key: "authorization", Op: "sub", Value: "eyJhbGciOiJub25l"}}}},
-		),
+		Description: "SQL injection, XSS, template injection, SSRF and file-wrapper payloads in common query parameters.",
+		Groups:      queryPayload("id", "q", "query", "search", "s", "url", "redirect", "next", "file", "page", "path", "callback"),
 	},
 	{
-		// Next.js-internal header behind the 2025 middleware-bypass advisory. Browsers and API clients
-		// never send it from outside; scanners and agents have probed it widely since.
-		ID: "framework_probe", Title: "Next.js internal header from outside", Weight: 24, Value: 7, Experimental: true, Promotable: true,
-		Description: "Requests carrying the internal x-middleware-subrequest header, used to probe the Next.js middleware-bypass advisory.",
-		Groups:      []vercel.ConditionGroup{{Conditions: []vercel.Condition{{Type: "header", Key: "x-middleware-subrequest", Op: "ex"}}}},
+		// Headers are invisible in Log Drains, so header attacks are only seen here, at the edge.
+		// Internal framework headers (Next.js middleware bypass CVE-2025-29927, cache poisoning
+		// CVE-2024-46982), path-override headers, payloads in headers that never hold free text, and
+		// unsigned (alg none) JWTs. Browsers and API clients never send any of these.
+		ID: "framework_probe", Title: "Framework internals & header attacks", Weight: 24, Value: 9, Experimental: true, Promotable: true,
+		Description: "Internal Next.js headers from outside (middleware bypass, cache poisoning), path-override headers, injection payloads in headers and unsigned JWTs.",
+		Groups: join(
+			anyOf("header", "ex", "x-middleware-subrequest", "x-now-route-matches", "x-original-url", "x-rewrite-url"),
+			headerRe(HeaderPayloadPattern, "accept-language", "x-forwarded-host"),
+			headerRe(AlgNonePattern, "authorization", "cookie"),
+		),
 	},
 	{
 		ID: "secrets", Title: "Secret & credential file access", Weight: 30, Value: 10, Promotable: true,
@@ -153,6 +173,8 @@ var DrainFamilies = []Family{
 		Description: "Requests for the file names of known web shells and backdoors, looking for a site someone already compromised."},
 	{ID: "oob_callback", Title: "Out-of-band callback domains", Weight: 24, Promotable: true, DrainOnly: true,
 		Description: "Payloads pointing at interaction-capture services (interactsh, Burp Collaborator, dnslog): blind SSRF, injection and Log4Shell testing."},
+	{ID: "protocol_abuse", Title: "Verb, cache & encoding tricks", Weight: 22, Promotable: true, DrainOnly: true,
+		Description: "WebDAV and debug HTTP methods (PROPFIND, TRACE), web cache deception (/api/settings/profile.css, /account;.css) and null-byte extension confusion (/admin%00.css)."},
 	{ID: "cve_exploit", Title: "Known CVE exploit paths", Weight: 26, Promotable: true, DrainOnly: true,
 		Description: "Exact request paths of public exploits for known CVEs (Sigma, CrowdSec and CISA KEV classics), for software the site does not run."},
 	{ID: "attack_marker", Title: "Attack tool & AI agent markers", Weight: 30, Promotable: true, DrainOnly: true,
@@ -287,6 +309,8 @@ func Compile(limit, usedByOther int, reserveEnforce bool, enabled []string) Plan
 	if len(merged) > 0 {
 		var groups []vercel.ConditionGroup
 		var ids []string
+		// Most valuable first, so the 25-group cut falls on what drains also see (paths), not on headers.
+		slices.SortStableFunc(merged, func(a, b Family) int { return b.Value - a.Value })
 		for _, f := range merged {
 			groups = append(groups, f.Groups...)
 			ids = append(ids, f.ID)

@@ -11,11 +11,13 @@ import (
 )
 
 // Request is what a Log Drain line says about one request. Headers other than the user agent
-// are not in drains, so header conditions never match locally.
+// and referer are not in drains, so header conditions never match locally.
 type Request struct {
 	RawPath   string // path and query exactly as requested
 	UserAgent string
 	Status    int // 0 when the firewall answered instead of the app
+	Method    string
+	Referer   string
 }
 
 // Match evaluates the sensor families against one request with the same conditions the log

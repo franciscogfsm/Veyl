@@ -202,7 +202,7 @@ The dashboard can also run on Vercel instead: [![Deploy with Vercel](https://ver
 > [!IMPORTANT]
 > Back up `VEYL_MASTER_KEYS`. Without it, stored Vercel credentials cannot be decrypted and every connection must be re-authorized.
 
-**Storage:** `/data/veyl.db` lives in the `veyl_data` volume. It uses WAL mode, a single batched writer, prepared statements, automatic versioned migrations, hourly retention and daily `VACUUM INTO` snapshots in `/data/backups`. The `store.Store` interface is the only thing the engine depends on, so a PostgreSQL implementation can be added later without other changes.
+**Storage:** `/data/veyl.db` lives in the `veyl_data` volume. It uses WAL mode, a single batched writer, prepared statements, automatic versioned migrations, hourly retention and daily `VACUUM INTO` snapshots in `/data/backups`. Incidents are stored compressed (a long attack shrinks from about 117 KB to 8 KB) and the table is capped at 200,000 incidents, oldest first, so a botnet that opens one incident per IP can never fill the disk. Every table has a limit: incidents, blocks and the audit log 1 year, per-minute traffic counts 400 days (about 30 MB per project per year), container logs 30 MB each. History survives restarts: the dashboard reads incidents, blocks and traffic from the database, so you can pick any day, month or custom time range. The `store.Store` interface is the only thing the engine depends on, so a PostgreSQL implementation can be added later without other changes.
 
 ### Connect a real project
 
@@ -298,7 +298,7 @@ Veyl is security software, and you should be able to evaluate it without trustin
 - **Accounts:** argon2id password hashes. Sessions are opaque 256-bit tokens, and only their SHA-256 is stored. Login is rate-limited per IP and per account.
 - **Tenant isolation:** server-side scoping on every route and every storage query (tested). The database file is reachable only by the engine.
 - **Audit:** SHA-256 hash-chained and append-only, enforced by a DB trigger.
-- **Privacy:** no bodies, headers, cookies or credentials. Incidents expire after 30 days and IPs are HMAC-pseudonymized after 7. Tenant erasure takes one call.
+- **Privacy:** no bodies, headers, cookies or credentials. Incidents are kept for a year and their IPs are HMAC-pseudonymized after 7 days. Traffic history is counts only, no IPs or paths. Tenant erasure takes one call.
 - **Fully reversible:** a one-call kill switch, and disconnecting removes every Veyl rule.
 
 Found a vulnerability? Please report it privately through GitHub's private vulnerability reporting. The policy and full threat model are in [SECURITY.md](SECURITY.md).

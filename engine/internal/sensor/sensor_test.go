@@ -64,3 +64,34 @@ func TestTrapOnlyInFreeSlot(t *testing.T) {
 		t.Fatal("trap must never displace a sensor")
 	}
 }
+
+// Header patterns run in Vercel's WAF; drains never carry headers, so they are checked here.
+func TestHeaderPatterns(t *testing.T) {
+	p, jwt := compiled(HeaderPayloadPattern), compiled(AlgNonePattern)
+	for _, v := range []string{"en-US' AND SLEEP(5)--", "en\"><script>", "${jndi:ldap://x}", "../../etc", "evil.com/$(id)"} {
+		if !p.MatchString(v) {
+			t.Errorf("header payload %q not matched", v)
+		}
+	}
+	for _, v := range []string{"en-US,en;q=0.9", "*", "pt-PT,pt;q=0.9,en-US;q=0.8", "example.com:443", "app.example.co.uk"} {
+		if p.MatchString(v) {
+			t.Errorf("legit header %q matched", v)
+		}
+	}
+	if !jwt.MatchString("Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiIxIn0.") || !jwt.MatchString("session=eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.") {
+		t.Error("alg none JWT not matched")
+	}
+	if jwt.MatchString("Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.x") {
+		t.Error("signed JWT matched")
+	}
+}
+
+// On Hobby every header group must survive the merged rule's 25-group cut: drains cannot see headers.
+func TestHobbyKeepsHeaderGroups(t *testing.T) {
+	p := Compile(PlanLimits["hobby"], 0, false, nil)
+	for _, d := range p.Dropped {
+		if strings.Contains(d, "header") {
+			t.Errorf("header group dropped on Hobby: %s", d)
+		}
+	}
+}

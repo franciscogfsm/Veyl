@@ -743,7 +743,17 @@ func runReality(seed uint64, scale int) map[string]*rOutcome {
 	}
 	eng.SetCoverage("t", rID, model.Coverage{SensorsInstalled: true, Families: fams})
 	norm := telemetry.NewNormalizer(100_000)
-	idx := telemetry.RuleIndex{"rule_guard": "veyl:guard:secrets"}
+	// The secrets guard ships on; VEYL_REALITY_GUARDS (comma-separated) models the guards Shadow Mode recommends.
+	guards := map[string]bool{"secrets": true}
+	for _, g := range strings.Split(os.Getenv("VEYL_REALITY_GUARDS"), ",") {
+		if g != "" {
+			guards[g] = true
+		}
+	}
+	idx := telemetry.RuleIndex{}
+	for g := range guards {
+		idx["rule_guard_"+g] = sensor.GuardPrefix + g
+	}
 	var tr telemetry.Traffic
 
 	recent := map[string][]time.Duration{} // per IP, for the system challenge
@@ -806,8 +816,8 @@ func runReality(seed uint64, scale int) map[string]*rOutcome {
 		if len(rc) > 40 {
 			challenged[h.ip] = h.at + 10*time.Minute
 		}
-		if f, _ := sensor.Match(sensor.Request{RawPath: h.path}, ""); f == "secrets" {
-			st, action, rule = 403, "deny", "rule_guard"
+		if f, _ := sensor.Match(sensor.Request{RawPath: h.path}, ""); guards[f] {
+			st, action, rule = 403, "deny", "rule_guard_"+f
 		}
 		if until, ok := challenged[h.ip]; ok && h.at < until {
 			st, action, rule = 403, "challenge", ""

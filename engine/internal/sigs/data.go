@@ -100,6 +100,25 @@ var cveProbes = []cveSig{
 	{"Router management command injection", []string{"/goform/"}},
 	{"D-Link command.php RCE", []string{"/command.php"}},
 	{"Java web app descriptor read", []string{"/web-inf/web.xml"}},
+	{"CVE-2024-27198 TeamCity auth bypass", []string{"jsp=/app/rest/", ";.jsp"}},
+	{"CVE-2023-42793 TeamCity auth bypass", []string{"/tokens/rpc2"}},
+	{"CVE-2024-23897 Jenkins CLI file read", []string{"/cli?remoting=false"}},
+	{"CVE-2025-5777 CitrixBleed 2", []string{"/p/u/doauthentication.do"}},
+	{"CVE-2025-25257 FortiWeb SQL injection", []string{"/api/fabric/device/status"}},
+	{"CVE-2024-28995 Serv-U traversal", []string{"internaldir="}},
+	{"CVE-2024-38856 Apache OFBiz RCE", []string{"/webtools/control/", "programexport"}},
+	{"CVE-2023-49103 ownCloud phpinfo leak", []string{"getphpinfo.php"}},
+	{"CVE-2024-4879 ServiceNow template injection", []string{"/login.do", "jvar_page_title="}},
+	{"CVE-2025-24016 Wazuh RCE", []string{"/security/user/authenticate/run_as"}},
+}
+
+// cveMarkers: exploit parameters no legitimate client sends. A successful exploit is answered
+// 200, so these count whatever the status. The first entry of all is matched.
+var cveMarkers = []cveSig{
+	{"CVE-2024-46982 Next.js cache poisoning", []string{"__nextdatareq="}},
+	{"CVE-2025-31125/31486 Vite file read", []string{"?raw??"}},
+	{"CVE-2025-31125/31486 Vite file read", []string{"&raw??"}},
+	{"CVE-2025-31125 Vite file read", []string{"?inline&import"}},
 }
 
 // frameworkProbes: development endpoints of the stacks Vercel hosts. In production they do not
@@ -179,7 +198,7 @@ var precise = []namedRe{
 	{"Template injection probe", regexp.MustCompile(`\{\{\s*\d+\s*\*\s*\d+\s*\}\}|\$\{\s*\d+\s*\*\s*\d+\s*\}|<%=\s*\d+\s*\*\s*\d+\s*%>|#\{\s*\d+\s*\*\s*\d+\s*\}|\{\{[^}]{0,60}(__class__|__mro__|__globals__|__builtins__|__subclasses__)`)},
 	{"XML external entity", regexp.MustCompile(`<!entity|<!doctype[^>]{0,80}\[`)},
 	{"CRLF header injection", regexp.MustCompile(`(%0d%0a|\r\n)\s*(set-cookie|location|content-type|x-[a-z-]+)\s*:`)},
-	{"NoSQL operator injection", regexp.MustCompile(`\[\$(ne|gt|gte|lt|regex|where|nin|exists)\]|\{\s*"\$(ne|gt|where|regex)"\s*:`)},
+	{"NoSQL operator injection", regexp.MustCompile(`\[\$(ne|gt|gte|lt|regex|where|nin|exists)\]|\{\s*"\$(ne|gt|where|regex)"\s*:|\$(where|function|accumulator)\b|[?&]\$(ne|gt|regex|nin)=`)},
 	{"Prototype pollution", regexp.MustCompile(`__proto__(\[|\.|%5b)|constructor(\[|\.|%5b)prototype`)},
 	{"Unsigned (alg none) JWT", regexp.MustCompile(`eyjhbgcioijub25li|eyj0exaioijkv1qilcjhbgcioijub25li|eyjhbgcioijob25li|eyjhbgcioijot05fi`)},
 	{"sqlmap payload", regexp.MustCompile(`0x71[0-9a-f]{6}71|\b(and|or)\s+\d{4}=\d{4}\b|union\s+all\s+select\s+null,null`)},

@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/franciscogfsm/Veyl/engine/internal/crypto"
+	"github.com/franciscogfsm/Veyl/engine/internal/detect"
 	"github.com/franciscogfsm/Veyl/engine/internal/engine"
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
 	"github.com/franciscogfsm/Veyl/engine/internal/oauth"
 	"github.com/franciscogfsm/Veyl/engine/internal/sim"
 	"github.com/franciscogfsm/Veyl/engine/internal/store"
@@ -257,5 +259,32 @@ func TestNoSecretsInResponses(t *testing.T) {
 		if strings.Contains(body, "synthetic") || strings.Contains(strings.ToLower(body), "secret_sealed") || strings.Contains(body, "argon2") || strings.Contains(body, "password") {
 			t.Fatalf("%s leaked credential material", p)
 		}
+	}
+}
+
+func TestIncidentsSurviveRestart(t *testing.T) {
+	e := setup(t)
+	_, before := get(t, e.hs.URL, "/api/v1/incidents", e.a)
+	var want []model.Incident
+	_ = json.Unmarshal([]byte(before), &want)
+	if len(want) == 0 {
+		t.Fatal("setup produced no incidents")
+	}
+	e.srv.Eng.Detect = detect.New(detect.DefaultConfig()) // what a restart leaves: an empty detector, a full database
+	_, after := get(t, e.hs.URL, "/api/v1/incidents", e.a)
+	var got []model.Incident
+	_ = json.Unmarshal([]byte(after), &got)
+	if len(got) != len(want) {
+		t.Fatalf("after restart: %d incidents, before %d", len(got), len(want))
+	}
+	if code, _ := get(t, e.hs.URL, "/api/v1/incidents/"+want[0].ID, e.a); code != 200 {
+		t.Fatalf("stored incident detail: %d", code)
+	}
+	day := want[0].LastSeen.Add(24 * time.Hour).Format(time.RFC3339)
+	if _, body := get(t, e.hs.URL, "/api/v1/incidents?from="+day, e.a); strings.TrimSpace(body) != "[]" {
+		t.Fatalf("a later period must be empty: %s", body[:min(200, len(body))])
+	}
+	if code, _ := get(t, e.hs.URL, "/api/v1/incidents?from=yesterday", e.a); code != 400 {
+		t.Fatalf("bad from must be 400, got %d", code)
 	}
 }

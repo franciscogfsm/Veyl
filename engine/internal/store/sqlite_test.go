@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/franciscogfsm/Veyl/engine/internal/audit"
 	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/telemetry"
 )
 
 func open(t *testing.T, path string) *SQLite {
@@ -71,8 +73,9 @@ func TestSQLiteRoundTripAndIsolation(t *testing.T) {
 	if seq, h, _ := s.LastAudit(); seq != 3 || h != "h3" {
 		t.Fatalf("audit resume: %d %s", seq, h)
 	}
-	var doc string
-	_ = s.r.QueryRow(`SELECT doc FROM incidents WHERE id = 'i1'`).Scan(&doc)
+	var raw []byte
+	_ = s.r.QueryRow(`SELECT doc FROM incidents WHERE id = 'i1'`).Scan(&raw)
+	doc := string(unpack(raw))
 	if !strings.Contains(doc, `"score":49`) {
 		t.Fatalf("newest incident version not persisted: %s", doc)
 	}
@@ -110,7 +113,7 @@ func TestSQLiteMaintainAndBackup(t *testing.T) {
 		_ = s.PutIncident(model.Incident{ID: id, TenantID: "t", ProjectID: "p", Source: "192.0.2.10", Status: status, LastSeen: now.Add(-age),
 			Summary: "192.0.2.10 probed /.env; unrelated 192.0.2.100 stays"})
 	}
-	put("old", "closed", 31*24*time.Hour)
+	put("old", "closed", 366*24*time.Hour)
 	put("week", "closed", 8*24*time.Hour)
 	put("open", "open", 8*24*time.Hour)
 	put("fresh", "closed", time.Hour)
@@ -120,13 +123,14 @@ func TestSQLiteMaintainAndBackup(t *testing.T) {
 	docs := map[string]string{}
 	rows, _ := s.r.Query(`SELECT id, doc FROM incidents`)
 	for rows.Next() {
-		var id, d string
+		var id string
+		var d []byte
 		_ = rows.Scan(&id, &d)
-		docs[id] = d
+		docs[id] = string(unpack(d))
 	}
 	rows.Close()
 	if _, ok := docs["old"]; ok {
-		t.Fatal("30-day retention not applied")
+		t.Fatal("1-year retention not applied")
 	}
 	if strings.Contains(docs["week"], "192.0.2.10 ") || strings.Contains(docs["week"], `"192.0.2.10"`) || !strings.Contains(docs["week"], "pseudo:") {
 		t.Fatalf("closed week-old incident not pseudonymized: %s", docs["week"])
@@ -136,6 +140,37 @@ func TestSQLiteMaintainAndBackup(t *testing.T) {
 	}
 	if !strings.Contains(docs["open"], `"192.0.2.10"`) || !strings.Contains(docs["fresh"], `"192.0.2.10"`) {
 		t.Fatal("open or recent incidents must keep their source")
+	}
+	if raw, _ := json.Marshal(model.Incident{ID: "legacy"}); len(raw) > 0 && raw[0] == 0 {
+		t.Fatal("plain JSON must never look compressed")
+	}
+
+	// A row written before compression is still pseudonymized, then the row cap drops the oldest.
+	s.flush()
+	if _, err := s.w.Exec(`INSERT INTO incidents(id, tenant_id, project_id, status, last_seen, doc) VALUES ('legacy', 't', 'p', 'closed', ?, ?)`,
+		ms(now.Add(-10*24*time.Hour)), `{"id":"legacy","source":"192.0.2.10","summary":"192.0.2.10 probed"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Maintain(now); err != nil {
+		t.Fatal(err)
+	}
+	var raw []byte
+	_ = s.r.QueryRow(`SELECT doc FROM incidents WHERE id = 'legacy'`).Scan(&raw)
+	if d := string(unpack(raw)); strings.Contains(d, "192.0.2.10") || !strings.Contains(d, "pseudo:") {
+		t.Fatalf("legacy row not pseudonymized: %s", d)
+	}
+	defer func(n int) { MaxIncidents = n }(MaxIncidents)
+	MaxIncidents = 3
+	if err := s.Maintain(now); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if _ = s.r.QueryRow(`SELECT count(*) FROM incidents`).Scan(&left); left != 3 {
+		t.Fatalf("row cap: %d incidents left, want 3", left)
+	}
+	_ = s.r.QueryRow(`SELECT count(*) FROM incidents WHERE id = 'legacy'`).Scan(&left)
+	if left != 0 {
+		t.Fatal("the row cap must remove the oldest incident first")
 	}
 
 	bdir := filepath.Join(dir, "backups")
@@ -162,5 +197,50 @@ func TestSQLiteMaintainAndBackup(t *testing.T) {
 	}
 	if fi, _ := os.Stat(last); fi.Size() == 0 {
 		t.Fatal("empty backup")
+	}
+}
+
+func TestSQLiteHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "veyl.db")
+	s := open(t, path)
+	day := time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)
+	for i, id := range []string{"a", "b", "c"} { // one incident per day: Mar 10, 11, 12
+		_ = s.PutIncident(model.Incident{ID: id, TenantID: "t", ProjectID: "p", Source: "192.0.2.1", Status: "closed", LastSeen: day.Add(time.Duration(i)*24*time.Hour + time.Hour)})
+	}
+	_ = s.PutIncident(model.Incident{ID: "other", TenantID: "t2", ProjectID: "p", LastSeen: day.Add(time.Hour)})
+	_ = s.PutMitigation(model.Mitigation{ID: "m", TenantID: "t", ProjectID: "p", Status: model.MitExpired, CreatedAt: day, ExpiresAt: day.Add(24 * time.Hour)})
+	mins := []telemetry.TrafficMinute{{Minute: day, Requests: 5, Visitors: 2}, {Minute: day.Add(time.Minute), Requests: 7, Blocked: 1, Visitors: 3}}
+	if err := s.PutTraffic("t", "p", mins); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.PutTraffic("t", "p", []telemetry.TrafficMinute{{Minute: day, Requests: 1}}) // partial recount after a restart
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s = open(t, path) // history survives a restart
+	defer s.Close()
+	got, err := s.ListIncidents("t", "", day.Add(24*time.Hour), day.Add(48*time.Hour), 100)
+	if err != nil || len(got) != 1 || got[0].ID != "b" {
+		t.Fatalf("one day: %+v %v", got, err)
+	}
+	if got, _ := s.ListIncidents("t", "p", day, time.Time{}, 100); len(got) != 3 || got[0].ID != "c" {
+		t.Fatalf("newest first, other tenant excluded: %+v", got)
+	}
+	if _, err := s.GetIncident("t2", "a"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("cross-tenant incident read must look absent")
+	}
+	if ms, _ := s.MitigationHistory("t", "p", day.Add(12*time.Hour), day.Add(13*time.Hour), 10); len(ms) != 1 {
+		t.Fatalf("finished block must stay listed: %+v", ms)
+	}
+	tr, err := s.Traffic("p", day, day.Add(time.Hour), time.Hour)
+	if err != nil || len(tr) != 1 || tr[0].Requests != 12 || tr[0].Blocked != 1 || tr[0].Visitors != 3 {
+		t.Fatalf("hourly traffic: %+v %v", tr, err)
+	}
+	if err := s.DeleteTenantData("t"); err != nil {
+		t.Fatal(err)
+	}
+	if tr, _ := s.Traffic("p", day, day.Add(time.Hour), time.Minute); len(tr) != 0 {
+		t.Fatal("erasure must remove traffic")
 	}
 }

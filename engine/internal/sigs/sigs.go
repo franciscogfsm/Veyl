@@ -42,9 +42,12 @@ type Hit struct{ Family, Name string }
 // rank orders families by how decisive they are; the highest match wins.
 var rank = map[string]int{
 	"not_found": 1, "auth_failure": 2, "scanner_tooling": 3, "admin_probe": 4, "recon_artifacts": 5,
-	"source_disclosure": 6, "webshell": 7, "exploit_payload": 8, "traversal_injection": 9, "oob_callback": 10,
-	"framework_probe": 11, "cve_exploit": 12, "secrets": 13, "attack_marker": 14, sensor.TrapFamily: 15,
+	"source_disclosure": 6, "webshell": 7, "exploit_payload": 8, "protocol_abuse": 9, "traversal_injection": 10, "oob_callback": 11,
+	"framework_probe": 12, "cve_exploit": 13, "secrets": 14, "attack_marker": 15, sensor.TrapFamily: 16,
 }
+
+// Rank orders families by how decisive they are (0 for unknown ones such as misc).
+func Rank(family string) int { return rank[family] }
 
 var baseContent = map[string]bool{"source_disclosure": true, "secrets": true, "traversal_injection": true, "framework_probe": true}
 
@@ -116,6 +119,31 @@ func Match(r sensor.Request, trap string) Hit {
 
 	if h := agentHit(r.UserAgent); h.Family != "" {
 		take(h.Family, h.Name)
+	}
+	if m := strings.ToUpper(r.Method); m != "" && !standardMethods[m] {
+		take("protocol_abuse", "unusual HTTP method ("+clip(m, 16)+")")
+	}
+	rawOnlyPath, _, _ := strings.Cut(raw, "?")
+	if cacheDeception.MatchString(rawOnlyPath) || strings.HasPrefix(path, "/api/") && apiStaticSuffix.MatchString(path) {
+		take("protocol_abuse", "web cache deception (static suffix on a dynamic path)")
+	} else if strings.Contains(raw, "%00") || strings.ContainsRune(path, 0) {
+		take("protocol_abuse", "null byte (extension confusion)")
+	}
+	for _, c := range cveMarkers {
+		if strings.Contains(raw, c.all[0]) || strings.Contains(full, c.all[0]) {
+			take("cve_exploit", c.name)
+			break
+		}
+	}
+	// The referer is client-chosen and a common injection carrier; precise grammar only, since it
+	// also holds the previous page's URL with whatever the visitor searched for.
+	if ref := strings.ToLower(unescape(r.Referer, url.QueryUnescape)); ref != "" && suspicious(ref) {
+		if n := firstMatch(precise, ref); n != "" {
+			take("traversal_injection", n+" in referer")
+		}
+		if m := oobDomains.FindStringSubmatch(ref); m != nil && rank[best.Family] > rank["not_found"] { // a callback host alone is just a link
+			take("oob_callback", "out-of-band callback ("+m[3]+") in referer")
+		}
 	}
 	for _, m := range agentURIMarkers {
 		if strings.Contains(raw, m) || strings.Contains(full, m) {
@@ -225,6 +253,18 @@ func firstMatch(rs []namedRe, s string) string {
 	return ""
 }
 
+func clip(s string, n int) string { return s[:min(n, len(s))] }
+
+var standardMethods = map[string]bool{"GET": true, "HEAD": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "OPTIONS": true}
+
+// cacheDeception: a delimiter (; NUL newline # ?, raw or double-encoded) before a static
+// extension, so a cache keyed on the extension stores a dynamic, per-user page.
+var cacheDeception = regexp.MustCompile(`(;|%00|%0a|%0d|%23|%3f|%25(00|0a|23|3f))[^/]*\.(css|js|png|jpe?g|gif|ico|svg|woff2?|ttf|webp|avif)$`)
+
+// apiStaticSuffix: extensions no API route serves (images and .js are left out: OG images and
+// analytics proxies live under /api/).
+var apiStaticSuffix = regexp.MustCompile(`\.(css|ico|woff2?|ttf|eot|gif|avif)$`)
+
 func containsAll(s string, subs []string) bool {
 	for _, x := range subs {
 		if !strings.Contains(s, x) {
@@ -288,6 +328,11 @@ func agentHit(ua string) Hit {
 	}
 	if h.Family == "" && strings.ContainsAny(l, "${};`|") { // Log4Shell and Shellshock ride in the user agent
 		if n := firstMatch(precise, l); n != "" {
+			h = Hit{"traversal_injection", n + " in user agent"}
+		}
+	}
+	if h.Family == "" && strings.ContainsAny(l, "'\"<>") { // browsers never put quotes or brackets in their agent
+		if n := firstMatch(lookalike[:2], l); n != "" {
 			h = Hit{"traversal_injection", n + " in user agent"}
 		}
 	}

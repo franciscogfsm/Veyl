@@ -12,6 +12,7 @@ import (
 
 	"github.com/franciscogfsm/Veyl/engine/internal/audit"
 	"github.com/franciscogfsm/Veyl/engine/internal/model"
+	"github.com/franciscogfsm/Veyl/engine/internal/telemetry"
 )
 
 var (
@@ -73,8 +74,13 @@ type Store interface {
 	DeleteProject(tenant, id string) error
 
 	PutIncident(model.Incident) error
+	ListIncidents(tenant, project string, from, to time.Time, limit int) ([]model.Incident, error) // newest first; zero to = now
+	GetIncident(tenant, id string) (model.Incident, error)
+	PutTraffic(tenant, project string, mins []telemetry.TrafficMinute) error
+	Traffic(project string, from, to time.Time, step time.Duration) ([]telemetry.TrafficMinute, error) // summed per step
 	PutMitigation(model.Mitigation) error
 	ListMitigations() ([]model.Mitigation, error)
+	MitigationHistory(tenant, project string, from, to time.Time, limit int) ([]model.Mitigation, error) // any status, newest first
 	PutAudit(audit.Entry) error
 
 	LastAudit() (seq int64, hash string, err error) // resume the hash chain after restart
@@ -99,6 +105,7 @@ type Memory struct {
 	projs map[string]Project
 	incs  map[string]model.Incident
 	mits  map[string]model.Mitigation
+	traf  map[string]map[int64]telemetry.TrafficMinute // project -> unix minute -> counts
 	aud   []audit.Entry
 	users map[string]User     // email -> user
 	sess  map[string]Session  // token hash -> session
@@ -107,7 +114,7 @@ type Memory struct {
 
 func NewMemory() *Memory {
 	return &Memory{conns: map[string]Connection{}, projs: map[string]Project{}, incs: map[string]model.Incident{},
-		mits: map[string]model.Mitigation{}, users: map[string]User{}, sess: map[string]Session{}, Users: map[string][]string{}}
+		mits: map[string]model.Mitigation{}, traf: map[string]map[int64]telemetry.TrafficMinute{}, users: map[string]User{}, sess: map[string]Session{}, Users: map[string][]string{}}
 }
 
 func (m *Memory) PutConnection(c Connection) error {
@@ -190,6 +197,97 @@ func (m *Memory) PutIncident(i model.Incident) error {
 	defer m.mu.Unlock()
 	m.incs[i.ID] = i
 	return nil
+}
+
+func (m *Memory) ListIncidents(tenant, project string, from, to time.Time, limit int) ([]model.Incident, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if to.IsZero() {
+		to = time.Now()
+	}
+	var out []model.Incident
+	for _, i := range m.incs {
+		if i.TenantID == tenant && (project == "" || i.ProjectID == project) && !i.LastSeen.Before(from) && i.LastSeen.Before(to) {
+			out = append(out, i)
+		}
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].LastSeen.After(out[b].LastSeen) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (m *Memory) MitigationHistory(tenant, project string, from, to time.Time, limit int) ([]model.Mitigation, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []model.Mitigation
+	for _, x := range m.mits {
+		if x.TenantID == tenant && (project == "" || x.ProjectID == project) && !x.ExpiresAt.Before(from) && (to.IsZero() || x.CreatedAt.Before(to)) {
+			out = append(out, x)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (m *Memory) GetIncident(tenant, id string) (model.Incident, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if i, ok := m.incs[id]; ok && i.TenantID == tenant {
+		return i, nil
+	}
+	return model.Incident{}, ErrNotFound
+}
+
+func (m *Memory) PutTraffic(tenant, project string, mins []telemetry.TrafficMinute) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.traf[project] == nil {
+		m.traf[project] = map[int64]telemetry.TrafficMinute{}
+	}
+	for _, x := range mins {
+		k := x.Minute.Unix()
+		if old, ok := m.traf[project][k]; !ok || x.Requests >= old.Requests {
+			m.traf[project][k] = x
+		}
+	}
+	return nil
+}
+
+func (m *Memory) Traffic(project string, from, to time.Time, step time.Duration) ([]telemetry.TrafficMinute, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if step <= 0 {
+		step = time.Minute
+	}
+	b := map[int64]*telemetry.TrafficMinute{}
+	for _, x := range m.traf[project] {
+		if x.Minute.Before(from) || !x.Minute.Before(to) {
+			continue
+		}
+		at := x.Minute.Truncate(step)
+		t := b[at.Unix()]
+		if t == nil {
+			t = &telemetry.TrafficMinute{Minute: at}
+			b[at.Unix()] = t
+		}
+		t.Requests += x.Requests
+		t.Flagged += x.Flagged
+		t.Blocked += x.Blocked
+		t.S4xx += x.S4xx
+		t.S5xx += x.S5xx
+		t.Visitors = max(t.Visitors, x.Visitors)
+	}
+	out := []telemetry.TrafficMinute{}
+	for _, t := range b {
+		out = append(out, *t)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Minute.Before(out[j].Minute) })
+	return out, nil
 }
 
 func (m *Memory) PutMitigation(x model.Mitigation) error {

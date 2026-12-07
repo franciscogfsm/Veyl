@@ -60,10 +60,13 @@ function AIText({ text, onNavigate }: { text: string; onNavigate?: () => void })
   const action = (tok: string, k: number): ReactNode => {
     const to = tok === "approvals" ? ["/mitigations", "Review blocks waiting for approval"] : tok === "settings" ? ["/settings", "Open settings"] : tok.startsWith("inc_") ? [`/incidents/${tok}`, `Open incident ${tok.slice(4, 10)}`] : null;
     if (!to) return null;
+    // Appear in reading order, after the words before it have faded in.
     return (
-      <Link key={k} href={c.base + to[0]} data-next-navigation onClick={onNavigate} className="mx-0.5 inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 align-baseline text-[12px] font-medium text-fg ring-1 ring-line-2 transition-colors hover:ring-steel">
+      <motion.span key={k} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: Math.min(word++ * 0.012, 1.2), duration: 0.25 }}>
+      <Link href={c.base + to[0]} data-next-navigation onClick={onNavigate} className="mx-0.5 inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 align-baseline text-[12px] font-medium text-fg ring-1 ring-line-2 transition-colors hover:ring-steel">
         {to[1]} <ArrowRight className="size-3" />
       </Link>
+      </motion.span>
     );
   };
   return (

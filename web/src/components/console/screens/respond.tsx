@@ -2,12 +2,14 @@
 
 import { Check, Code2, ShieldCheck } from "@/components/brand/icons";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { RangePicker, rangeFor, rangeQuery, useHistory, type Range } from "@/components/console/range";
 import { Loading, PageHeader, TrapCard } from "@/components/console/common";
 import { Badge, Button, Glass, Panel, cx } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
 import { dateTime, fam } from "@/lib/format";
-import type { Mode } from "@/lib/types";
+import type { Mitigation, Mode } from "@/lib/types";
 
 const MODES: { id: Mode; title: string; body: string }[] = [
   { id: "shadow", title: "Test (Shadow)", body: "Preview who Veyl would block while all traffic continues as usual." },
@@ -46,7 +48,6 @@ export function Mitigations() {
   const canWrite = !!c.project?.write_connection_id;
   const pending = c.mitigations.filter((m) => m.status === "proposed");
   const active = c.mitigations.filter((m) => m.status === "applied" || m.status === "approved");
-  const history = c.mitigations.filter((m) => !["proposed", "applied", "approved"].includes(m.status));
   return (
     <>
       <PageHeader
@@ -138,15 +139,48 @@ export function Mitigations() {
             ))}
           </ul>
         </section>
-        {history.length > 0 && (
-          <Panel className="md:col-span-2" title="History">
-            <ul className="space-y-1.5 text-[12.5px]">
-              {history.map((m) => <li key={m.id} className="flex gap-3"><Badge tone="muted">{m.status.replace("_", " ")}</Badge><span className="font-mono">{m.source}</span><span className="truncate text-fg-3">{m.reason}</span></li>)}
-            </ul>
-          </Panel>
-        )}
+        <BlockHistory />
       </div>
     </>
+  );
+}
+
+const STATUS: Record<Mitigation["status"], string> = {
+  proposed: "proposed", approved: "approved", applied: "blocking now", expired: "blocked, ended", rolled_back: "blocked, undone",
+  rejected: "rejected", suppressed: "skipped",
+};
+
+/** Every block and proposal in a period, kept for a year, so you can look back at what Veyl did. */
+function BlockHistory() {
+  const c = useConsole();
+  const [range, setRange] = useState<Range>(() => rangeFor("30d", c.now));
+  const stored = range.key !== "30d" && c.kind === "live";
+  const hist = useHistory<Mitigation[]>(stored ? `/api/v1/mitigations?${c.project ? `project=${encodeURIComponent(c.project.id)}&` : ""}${rangeQuery(range)}` : undefined);
+  const rows = useMemo(() => {
+    const all = stored ? hist.data ?? [] : c.mitigations;
+    return range.key === "30d" || stored ? all : all.filter((m) => new Date(m.expiresAt) >= range.from && new Date(m.createdAt) < range.to);
+  }, [stored, hist.data, c.mitigations, range]);
+  const blocked = rows.filter((m) => m.appliedAt).length;
+  return (
+    <Panel
+      className="md:col-span-2"
+      title="History"
+      sub={hist.loading ? "Loading…" : `${blocked} source${blocked === 1 ? "" : "s"} blocked, ${rows.length} decision${rows.length === 1 ? "" : "s"} in this period`}
+      action={<RangePicker id="block-range" value={range} onChange={setRange} now={c.now} keys={["30d", "today", "yesterday", "7d", "month", "lastmonth", "year", "custom"]} />}
+    >
+      {hist.error && <p className="text-[12.5px] text-ember">Could not load this period: {hist.error}</p>}
+      {!hist.loading && !hist.error && rows.length === 0 && <p className="text-[12.5px] text-fg-3">Nothing was blocked or proposed in this period.</p>}
+      <ul className="space-y-1.5 text-[12.5px]">
+        {rows.map((m) => (
+          <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+            <span className="tabular w-40 shrink-0 text-fg-3">{dateTime(m.appliedAt ?? m.createdAt)}</span>
+            <Badge tone={m.appliedAt ? "high" : "muted"}>{STATUS[m.status] ?? m.status}</Badge>
+            {m.incidentId ? <Link href={`${c.base}/incidents/${m.incidentId}`} className="font-mono hover:underline">{m.source}</Link> : <span className="font-mono">{m.source}</span>}
+            <span className="min-w-0 flex-1 truncate text-fg-3">{m.reason}</span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
 

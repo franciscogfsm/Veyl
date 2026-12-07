@@ -266,13 +266,60 @@ func (s *Server) tenantProjects(p principal, filter string) []store.Project {
 	return out
 }
 
+// incidents covers the last week (overview, delta, assistant); listIncidents takes any range.
 func (s *Server) incidents(p principal, project string) []model.Incident {
+	return s.incidentsIn(p, project, s.Eng.Now().Add(-7*24*time.Hour), time.Time{}, 2000)
+}
+
+// incidentsIn merges the detector's memory with the database, so a restart or an evicted
+// source never hides history. Memory wins: it holds the live version.
+func (s *Server) incidentsIn(p principal, project string, from, to time.Time, limit int) []model.Incident {
+	now := s.Eng.Now()
+	in := func(t time.Time) bool { return !t.Before(from) && (to.IsZero() || t.Before(to)) }
 	var out []model.Incident
+	seen := map[string]bool{}
 	for _, rec := range s.tenantProjects(p, project) {
-		out = append(out, s.Eng.Detect.Incidents(rec.ID)...)
+		for _, i := range s.Eng.Detect.Incidents(rec.ID) {
+			seen[i.ID] = true
+			if in(i.LastSeen) {
+				out = append(out, i)
+			}
+		}
+	}
+	stored, err := s.Store.ListIncidents(p.tenant, project, from, to, limit) // tenant-scoped in SQL
+	if err != nil {
+		slog.Warn("list stored incidents", "err", err)
+	}
+	for _, i := range stored {
+		if seen[i.ID] {
+			continue
+		}
+		if i.Status == "open" && now.Sub(i.LastSeen) > 30*time.Minute { // was open when the engine stopped
+			i.Status = "closed"
+		}
+		out = append(out, i)
 	}
 	slices.SortFunc(out, func(a, b model.Incident) int { return b.LastSeen.Compare(a.LastSeen) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
 	return out
+}
+
+// timeRange reads ?from= and ?to= (RFC 3339). A missing from is def before now; a missing to is open.
+func timeRange(q url.Values, now time.Time, def time.Duration) (from, to time.Time, err error) {
+	from = now.Add(-def)
+	if v := q.Get("from"); v != "" {
+		if from, err = time.Parse(time.RFC3339, v); err != nil {
+			return from, to, errors.New("from must be an RFC 3339 time, like 2026-12-01T00:00:00Z")
+		}
+	}
+	if v := q.Get("to"); v != "" {
+		if to, err = time.Parse(time.RFC3339, v); err != nil {
+			return from, to, errors.New("to must be an RFC 3339 time, like 2026-12-02T00:00:00Z")
+		}
+	}
+	return from, to, nil
 }
 
 func (s *Server) auditLog(p principal, project, action string, d map[string]string) {
@@ -484,8 +531,17 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request, p principal) {
 
 func (s *Server) listIncidents(w http.ResponseWriter, r *http.Request, p principal) {
 	q := r.URL.Query()
+	from, to, err := timeRange(q, s.Eng.Now(), 30*24*time.Hour)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	limit := 5000
+	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 && n < limit {
+		limit = n
+	}
 	out := []model.Incident{}
-	for _, i := range s.incidents(p, q.Get("project")) {
+	for _, i := range s.incidentsIn(p, q.Get("project"), from, to, 20000) {
 		if c := q.Get("confidence"); c != "" && string(i.Confidence) != c {
 			continue
 		}
@@ -501,19 +557,22 @@ func (s *Server) listIncidents(w http.ResponseWriter, r *http.Request, p princip
 		i.Timeline = nil // list view stays small; detail returns the timeline
 		out = append(out, i)
 	}
-	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 && n < len(out) {
-		out = out[:n]
+	if len(out) > limit {
+		out = out[:limit]
 	}
 	writeJSON(w, 200, out)
 }
 
 func (s *Server) findIncident(p principal, id string) (model.Incident, bool) {
-	for _, i := range s.incidents(p, "") {
-		if i.ID == id {
-			return i, true
+	for _, rec := range s.tenantProjects(p, "") {
+		for _, i := range s.Eng.Detect.Incidents(rec.ID) {
+			if i.ID == id {
+				return i, true
+			}
 		}
 	}
-	return model.Incident{}, false
+	i, err := s.Store.GetIncident(p.tenant, id)
+	return i, err == nil
 }
 
 func (s *Server) getIncident(w http.ResponseWriter, r *http.Request, p principal) {
@@ -523,7 +582,7 @@ func (s *Server) getIncident(w http.ResponseWriter, r *http.Request, p principal
 		return
 	}
 	var mits []model.Mitigation
-	for _, m := range s.Eng.Mit.List(p.tenant, i.ProjectID) {
+	for _, m := range s.mitigationsIn(p, i.ProjectID, i.FirstSeen.Add(-time.Hour), time.Time{}) {
 		if m.IncidentID == i.ID || m.Source == i.Source {
 			mits = append(mits, m)
 		}
@@ -544,18 +603,48 @@ func (s *Server) label(w http.ResponseWriter, r *http.Request, p principal) {
 		writeErr(w, 400, "label must be malicious, legitimate, uncertain or empty")
 		return
 	}
-	updated, _ := s.Eng.Detect.Label(i.ProjectID, i.Source, body.Label, time.Now())
+	updated, ok := s.Eng.Detect.Label(i.ProjectID, i.Source, body.Label, time.Now())
+	if !ok || updated.ID != i.ID { // an earlier incident, no longer the live one in memory
+		i.Label = body.Label
+		updated = i
+	}
 	_ = s.Store.PutIncident(updated)
 	s.auditLog(p, i.ProjectID, "incident.labelled", map[string]string{"incident": i.ID, "label": string(body.Label)})
 	writeJSON(w, 200, updated)
 }
 
 func (s *Server) listMitigations(w http.ResponseWriter, r *http.Request, p principal) {
-	out := s.Eng.Mit.List(p.tenant, r.URL.Query().Get("project"))
-	if out == nil {
-		out = []model.Mitigation{}
+	q := r.URL.Query()
+	from, to, err := timeRange(q, s.Eng.Now(), 30*24*time.Hour)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
 	}
-	writeJSON(w, 200, out)
+	writeJSON(w, 200, s.mitigationsIn(p, q.Get("project"), from, to))
+}
+
+// mitigationsIn lists blocks and proposals active at some point in [from, to): live ones from
+// the manager, finished ones from the database.
+func (s *Server) mitigationsIn(p principal, project string, from, to time.Time) []model.Mitigation {
+	out := []model.Mitigation{}
+	seen := map[string]bool{}
+	for _, m := range s.Eng.Mit.List(p.tenant, project) {
+		seen[m.ID] = true
+		if !m.ExpiresAt.Before(from) && (to.IsZero() || m.CreatedAt.Before(to)) {
+			out = append(out, m)
+		}
+	}
+	stored, err := s.Store.MitigationHistory(p.tenant, project, from, to, 5000)
+	if err != nil {
+		slog.Warn("list stored mitigations", "err", err)
+	}
+	for _, m := range stored {
+		if !seen[m.ID] {
+			out = append(out, m)
+		}
+	}
+	slices.SortFunc(out, func(a, b model.Mitigation) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	return out
 }
 
 func (s *Server) mitigationAction(w http.ResponseWriter, r *http.Request, p principal) {

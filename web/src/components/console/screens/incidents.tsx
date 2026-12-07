@@ -10,6 +10,7 @@ import { Bar, Constellation } from "@/components/charts/charts";
 import { ConfBadge, DeltaBadge, Loading, PageHeader } from "@/components/console/common";
 import { Badge, ButtonLink, Empty, Kbd, Segmented, cx } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
+import { RangePicker, rangeFor, rangeQuery, useHistory, type Range } from "@/components/console/range";
 import { ago, dateTime, fam, n, outcomeLabel } from "@/lib/format";
 import type { Incident, Label, Outcome, Signal } from "@/lib/types";
 
@@ -23,15 +24,22 @@ export function Incidents() {
   const [q, setQ] = useState("");
   const [cursor, setCursor] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const [range, setRange] = useState<Range>(() => rangeFor("30d", c.now));
+  const stored = range.key !== "30d" && c.kind === "live";
+  const hist = useHistory<Incident[]>(stored ? `/api/v1/incidents?${c.project ? `project=${encodeURIComponent(c.project.id)}&` : ""}${rangeQuery(range)}` : undefined);
+  const source = useMemo(
+    () => (stored ? hist.data ?? [] : range.key === "30d" ? c.incidents : c.incidents.filter((i) => new Date(i.lastSeen) >= range.from && new Date(i.lastSeen) < range.to)),
+    [stored, hist.data, range, c.incidents],
+  );
   const rows = useMemo(
     () =>
-      c.incidents.filter(
+      source.filter(
         (i) =>
           (conf === "all" || i.confidence === conf) &&
           (delta === "all" || (delta === "missed" ? ["additional", "partially_mitigated"].includes(i.delta) : i.delta === "mitigated_by_provider")) &&
           (!q || `${i.source} ${i.summary} ${Object.keys(i.families).join(" ")}`.toLowerCase().includes(q.toLowerCase())),
       ),
-    [c.incidents, conf, delta, q],
+    [source, conf, delta, q],
   );
   const reset = <T,>(set: (v: T) => void) => (v: T) => {
     set(v);
@@ -62,6 +70,7 @@ export function Incidents() {
         actions={<span className="hidden items-center gap-1.5 text-[12px] text-fg-3 md:flex"><Kbd>j</Kbd><Kbd>k</Kbd> move <Kbd>↵</Kbd> open</span>}
       />
       <div className="mb-3 flex flex-wrap items-center gap-2">
+        <RangePicker id="incident-range" value={range} onChange={reset(setRange)} now={c.now} keys={["30d", "today", "yesterday", "7d", "month", "lastmonth", "year", "custom"]} />
         <Segmented layoutId="conf" value={conf} onChange={reset(setConf)} options={[{ value: "all", label: "All" }, { value: "high", label: "High" }, { value: "medium", label: "Medium" }, { value: "low", label: "Low" }]} />
         <Segmented layoutId="delta" value={delta} onChange={reset(setDelta)} options={[{ value: "all", label: "Any outcome" }, { value: "missed", label: "Missed by firewall" }, { value: "vercel", label: "Mitigated by Vercel" }]} />
         <label className="ml-auto flex h-8 items-center gap-2 rounded-[10px] px-2.5 ring-1 ring-line-2 focus-within:ring-steel">
@@ -71,8 +80,12 @@ export function Incidents() {
       </div>
       </div>
       <div ref={listRef} role="region" aria-label="Incident list" tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain border-t border-line scroll-pt-10">
-        {rows.length === 0 ? (
-          <Empty icon={<Flame className="size-5" />} title="No incidents match" body="Adjust the filters. Veyl opens an incident only when a source's evidence crosses the low-confidence threshold." />
+        {hist.loading ? (
+          <Loading />
+        ) : hist.error ? (
+          <Empty icon={<Flame className="size-5" />} title="Could not load this period" body={hist.error} />
+        ) : rows.length === 0 ? (
+          <Empty icon={<Flame className="size-5" />} title="No incidents match" body="Try a longer period or fewer filters. Veyl opens an incident only when a source's evidence crosses the low-confidence threshold." />
         ) : (
             <table className="w-full min-w-[820px] text-[13px]">
               <thead className="sticky top-0 z-10 bg-[var(--workspace-surface)] shadow-[0_1px_var(--line)]">
@@ -104,7 +117,7 @@ export function Incidents() {
                     </td>
                     <td className="px-3 py-3"><DeltaBadge d={i.delta} /></td>
                     <td className="w-28 px-3 py-3"><div className="flex items-center gap-2"><Bar value={i.score} max={100} color={i.score >= 60 ? "var(--data-high)" : "var(--data-veyl)"} /><span className="tabular w-7 text-right text-[12px] text-fg-3">{Math.round(i.score)}</span></div></td>
-                    <td className="px-5 py-3 text-right text-[12px] whitespace-nowrap text-fg-3">{ago(i.lastSeen, c.now)}</td>
+                    <td className="px-5 py-3 text-right text-[12px] whitespace-nowrap text-fg-3" title={dateTime(i.lastSeen)}>{range.key === "30d" ? ago(i.lastSeen, c.now) : dateTime(i.lastSeen)}</td>
                   </tr>
                 ))}
               </tbody>

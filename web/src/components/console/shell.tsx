@@ -3,12 +3,12 @@
 import { Command } from "cmdk";
 import { AskVeyl } from "@/components/console/assistant";
 import {
-  Activity, BookOpen, Dashboard, Flame, Moon, PanelLeft, Plug, Search, Settings, ShieldCheck, Sun, X,
+  Activity, BookOpen, Check, ChevronDown, Dashboard, Flame, Moon, PanelLeft, Plug, Plus, Search, Settings, ShieldCheck, Sun, X,
 } from "@/components/brand/icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Mark } from "@/components/brand/logo";
 import { Badge, Kbd, cx } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
@@ -174,18 +174,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </button>
           <div className="flex min-w-0 items-center gap-2.5">
             {section && <span className="hidden shrink-0 items-center gap-2.5 text-[12px] text-fg-3 xl:flex">{section.label}<span aria-hidden>/</span></span>}
-            {c.selectProject ? (
-              <select aria-label="Active project" value={c.project?.id ?? ""} disabled={!c.ready || c.switchingProject} className="min-w-0 max-w-[11rem] cursor-pointer truncate rounded-lg border border-line bg-[var(--workspace-surface)] px-2 py-1 text-[13px] font-medium hover:border-line-2 disabled:cursor-wait sm:max-w-[15rem]" onChange={(e) => {
-                const id = e.target.value;
-                if (id === "connect") { go(c.base + "/connect"); return; }
-                if (rel.startsWith("/incidents/") || rel.startsWith("/replay/")) go(c.base + "/incidents");
-                void c.selectProject?.(id);
-              }}>
-                {!c.project && <option value="" disabled>{c.ready ? "Select project" : "Loading…"}</option>}
-                {c.projects.map((p) => <option key={p.id} value={p.id}>{p.id === c.project?.id && c.switchingProject ? "Switching project…" : p.name || p.id}</option>)}
-                <option value="connect">+ Connect project</option>
-              </select>
-            ) : <span className="truncate text-[13px] font-medium">{c.project?.name ?? (c.ready ? "No project" : "Loading…")}</span>}
+            <ProjectPicker route={rel} />
             {c.switchingProject && <span className="sr-only" role="status">Switching project…</span>}
             {c.project && <Badge tone="muted" className="hidden sm:inline-flex">{c.project.plan}</Badge>}
             {c.project && (
@@ -204,8 +193,8 @@ export function Shell({ children }: { children: ReactNode }) {
             </span>
           )}
           <div className="ml-auto flex items-center gap-1.5">
-            <button onClick={() => setPalette(true)} aria-label="Search console" className="flex h-8 items-center gap-2 rounded-lg border border-line bg-[var(--workspace-surface)] px-2.5 text-[12.5px] text-fg-3 transition-colors hover:border-line-2 hover:text-fg-2">
-              <Search className="size-3.5" /> <span className="hidden sm:inline">Search</span> <span className="hidden sm:inline-flex"><Kbd>⌘K</Kbd></span>
+            <button onClick={() => setPalette(true)} aria-label="Search console" className="flex h-8 items-center gap-2 rounded-lg border border-line bg-[var(--workspace-surface)] px-2.5 text-[12.5px] text-fg-3 transition-colors hover:border-line-2 hover:text-fg-2 sm:w-36">
+              <Search className="size-3.5 shrink-0" /> <span className="hidden sm:inline">Search</span> <span className="ml-auto hidden sm:inline-flex"><Kbd>⌘K</Kbd></span>
             </button>
             <button onClick={toggle} className="grid size-8 place-items-center rounded-[9px] text-fg-3 hover:text-fg" aria-label="Toggle light and dark theme">
               <Sun className="hidden size-4 dark:block" />
@@ -262,6 +251,77 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </nav>
       <Palette open={palette} onClose={() => setPalette(false)} toggleTheme={toggle} />
+    </div>
+  );
+}
+
+function ProjectPicker({ route }: { route: string }) {
+  const c = useConsole();
+  const [open, setOpen] = useState(false);
+  const picker = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const unavailable = !c.ready || !!c.switchingProject;
+  const expanded = open && !unavailable;
+
+  useEffect(() => {
+    if (!expanded) return;
+    const dismissOutside = (event: PointerEvent) => {
+      if (!picker.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    return () => document.removeEventListener("pointerdown", dismissOutside);
+  }, [expanded]);
+
+  if (!c.selectProject) return <span className="truncate text-[13px] font-medium">{c.project?.name ?? (c.ready ? "No project" : "Loading…")}</span>;
+
+  const label = c.switchingProject ? "Switching project…" : c.project ? c.project.name || c.project.id : c.ready ? "Select project" : "Loading…";
+  const dismiss = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+  const row = "flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-fg-2 transition-colors hover:bg-accent-soft hover:text-fg";
+
+  return (
+    <div ref={picker} className="relative min-w-0" onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }} onKeyDown={(event) => {
+      if (event.key === "Escape" && expanded) {
+        event.preventDefault();
+        dismiss();
+      }
+    }}>
+      <button ref={trigger} type="button" aria-label={`Active project: ${label}`} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} aria-disabled={unavailable} onClick={() => { if (!unavailable) setOpen(!expanded); }} className={cx("flex h-8 w-full min-w-0 max-w-[11rem] cursor-pointer items-center gap-2 rounded-lg border border-line px-2.5 text-[13px] font-medium transition-colors hover:border-line-2 hover:bg-accent-soft aria-disabled:cursor-wait sm:max-w-[15rem]", expanded && "border-line-2 bg-accent-soft")}>
+        <span className="truncate">{label}</span>
+        <ChevronDown aria-hidden="true" className={cx("ml-auto size-3.5 shrink-0 text-fg-3 motion-safe:transition-transform", expanded && "rotate-180")} />
+      </button>
+      {expanded && (
+        <div id={panelId} role="group" aria-label="Project options" className="absolute top-full left-0 z-10 mt-1.5 w-56 max-w-[calc(100vw-5rem)] rounded-xl border border-line bg-[var(--workspace-surface)] p-1 shadow-lg">
+          {c.projects.length > 0 && (
+            <div className="max-h-56 space-y-0.5 overflow-y-auto p-0.5">
+              {c.projects.map((project) => {
+                const active = project.id === c.project?.id;
+                return (
+                  <button type="button" key={project.id} aria-current={active || undefined} className={cx(row, active && "bg-accent-soft font-medium text-fg")} onClick={() => {
+                    dismiss();
+                    if (active) return;
+                    if (route.startsWith("/incidents/") || route.startsWith("/replay/")) go(c.base + "/incidents");
+                    void c.selectProject?.(project.id);
+                  }}>
+                    <span className="truncate">{project.name || project.id}</span>
+                    {active && <Check aria-hidden="true" className="ml-auto size-3.5 shrink-0 text-veyl" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className={cx("p-0.5", c.projects.length > 0 && "mt-0.5 border-t border-line pt-1")}>
+            <button type="button" className={row} onClick={() => { dismiss(); go(c.base + "/connect"); }}>
+              <Plus aria-hidden="true" className="size-3.5 shrink-0" /> Connect project
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
