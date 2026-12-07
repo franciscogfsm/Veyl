@@ -378,10 +378,13 @@ func (e *Engine) evict(p *projectState, now time.Time) {
 	}
 }
 
+// familyCounts is what a source tried, whoever stopped it: a /.env the guard denied is still
+// intent. Only drain-matched requests carry a family on a firewall-acted observation; whether
+// anything got through is the delta's question, answered from sensor-kind evidence alone.
 func familyCounts(ev []evt, since time.Time) map[string]int64 {
 	m := map[string]int64{}
 	for _, x := range ev {
-		if x.kind == model.KindSensor && x.end.After(since) {
+		if x.family != "" && x.kind != model.KindUnknown && x.end.After(since) {
 			m[x.family] += x.count
 		}
 	}
@@ -1001,28 +1004,27 @@ func outcomes(ev []evt) map[model.Outcome]int64 {
 // deltaOf classifies incremental value from observed provider outcomes only.
 // A deny at T does not imply later requests were blocked; only observations count.
 func deltaOf(ev []evt) model.DeltaClass {
-	var veyl, attributed int64
-	var mitAt time.Time
-	for _, x := range ev {
-		if x.kind == model.KindVeyl && x.outcome.Mitigating() {
-			veyl += x.count
+	var attributed int64
+	var mitAt, veylAt time.Time
+	first := func(t *time.Time, at time.Time) {
+		if t.IsZero() || at.Before(*t) {
+			*t = at
 		}
-		if (x.kind == model.KindSystem || x.kind == model.KindCustomer) && x.outcome.Mitigating() {
-			if mitAt.IsZero() || x.end.Before(mitAt) {
-				mitAt = x.end
+	}
+	for _, x := range ev {
+		if x.outcome.Mitigating() {
+			switch x.kind {
+			case model.KindVeyl:
+				first(&veylAt, x.end)
+			case model.KindSystem, model.KindCustomer:
+				first(&mitAt, x.end)
 			}
 		}
 		if x.kind != model.KindUnknown {
 			attributed += x.count
 		}
 	}
-	if veyl > 0 {
-		return model.DeltaVeylEnforced
-	}
-	if attributed == 0 {
-		return model.DeltaUnattributed
-	}
-	var allowed, allowedAfter int64
+	var allowed, allowedAfter, allowedAfterVeyl int64
 	for _, x := range ev {
 		if x.outcome.Mitigating() || x.kind == model.KindUnknown {
 			continue
@@ -1031,6 +1033,17 @@ func deltaOf(ev []evt) model.DeltaClass {
 		if !mitAt.IsZero() && x.start.After(mitAt) {
 			allowedAfter += x.count
 		}
+		if !veylAt.IsZero() && x.start.After(veylAt) {
+			allowedAfterVeyl += x.count
+		}
+	}
+	// A guard denies single requests (/.env), not the source: Veyl mitigates the source only
+	// once nothing of it gets past afterwards, as with an IP block.
+	if !veylAt.IsZero() && allowedAfterVeyl == 0 {
+		return model.DeltaVeylEnforced
+	}
+	if attributed == 0 {
+		return model.DeltaUnattributed
 	}
 	switch {
 	case mitAt.IsZero() && allowed > 0:

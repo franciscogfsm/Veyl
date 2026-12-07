@@ -61,6 +61,10 @@ main() {
 		echo "Installing Docker..."
 		curl -fsSL https://get.docker.com | $sudo sh
 	fi
+	# Veyl comes back after a reboot only if Docker starts at boot (the containers use restart: unless-stopped).
+	if command -v systemctl >/dev/null 2>&1; then
+		$sudo systemctl enable --now docker >/dev/null 2>&1 || echo "Warning: could not enable Docker at boot. Run: sudo systemctl enable docker"
+	fi
 	docker="docker"
 	docker info >/dev/null 2>&1 || docker="$sudo docker"
 	$docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 is missing. Install the docker-compose-plugin package, then re-run."
