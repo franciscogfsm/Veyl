@@ -54,7 +54,8 @@ type sourceState struct {
 	past        []*model.Incident // earlier, closed incidents from this source, oldest first
 	fp          string
 	samples     []model.RequestSample
-	loginFails  []time.Time // refused POSTs to login endpoints, newest last (credential stuffing)
+	loginFails  []time.Time     // refused POSTs to login endpoints, newest last (credential stuffing)
+	prevHigh    *model.Incident // restored from a snapshot: only LastSeen, Score and Delta, never listed
 }
 
 // loginPath: endpoints that take a password. Token refresh and session polling are left out:
@@ -1047,7 +1048,7 @@ func lastHigh(s *sourceState) *model.Incident {
 			return s.past[i]
 		}
 	}
-	return nil
+	return s.prevHigh
 }
 
 func isHigh(i *model.Incident) bool { return i.Confidence == model.ConfHigh && i.Crawler == "" }

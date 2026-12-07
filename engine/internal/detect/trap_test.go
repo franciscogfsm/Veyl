@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"bytes"
 	"time"
 
 	"testing"
@@ -85,6 +86,59 @@ func TestReturningNotForSharedIPVisitor(t *testing.T) {
 		}
 		if inc.Confidence == model.ConfHigh || inc.Recommend {
 			t.Fatalf("shared-IP visitor reached %s recommend=%v", inc.Confidence, inc.Recommend)
+		}
+	}
+}
+
+// A restart must not forget: the returning memory, evidence still accumulating, and labels.
+func TestSnapshotSurvivesRestart(t *testing.T) {
+	restart := func(e *Engine, now time.Time) *Engine {
+		var buf bytes.Buffer
+		if err := e.Save(&buf, now); err != nil {
+			t.Fatal(err)
+		}
+		n := New(DefaultConfig())
+		if err := n.Load(&buf, now); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// Returning: high, closed, engine restarts, the source comes back hours later.
+	ip := "198.51.100.20"
+	e := New(DefaultConfig())
+	e.Process("t", "p", []model.Observation{obs(ip, sensor.TrapFamily, 1, t0), obs(ip, "secrets", 3, t0)}, t0.Add(time.Minute))
+	e.Process("t", "p", nil, t0.Add(2*time.Hour))
+	e = restart(e, t0.Add(3*time.Hour))
+	at := t0.Add(6 * time.Hour)
+	hit := obs(ip, sensor.TrapFamily, 8, at)
+	got := false
+	for _, inc := range e.Process("t", "p", []model.Observation{hit}, at.Add(time.Minute)) {
+		got = got || (inc.Status == "open" && inc.Confidence == model.ConfHigh)
+	}
+	if !got {
+		t.Fatal("returning memory lost across restart")
+	}
+	if n := len(e.Incidents("p")); n != 1 { // the restored high is not listed again (it is in the database)
+		t.Fatalf("listed %d incidents, want only the new one", n)
+	}
+	// Evidence: half the payloads before the restart, half after, same result as without one.
+	ip2 := "198.51.100.21"
+	e = New(DefaultConfig())
+	first := e.Process("t", "p", []model.Observation{obs(ip2, "traversal_injection", 30, t0)}, t0.Add(time.Minute))
+	e = restart(e, t0.Add(2*time.Minute))
+	var inc model.Incident
+	for _, i := range e.Process("t", "p", []model.Observation{obs(ip2, "traversal_injection", 30, t0.Add(3*time.Minute))}, t0.Add(4*time.Minute)) {
+		inc = i
+	}
+	if inc.Confidence != model.ConfHigh || len(first) == 0 || inc.ID != first[0].ID {
+		t.Fatalf("evidence lost across restart: %s, same incident=%v", inc.Confidence, len(first) > 0 && inc.ID == first[0].ID)
+	}
+	// Labels: "legitimate" keeps suppressing.
+	e.Label("p", ip2, model.LabelLegitimate, t0.Add(5*time.Minute))
+	e = restart(e, t0.Add(6*time.Minute))
+	for _, i := range e.Process("t", "p", []model.Observation{obs(ip2, "traversal_injection", 30, t0.Add(7*time.Minute))}, t0.Add(8*time.Minute)) {
+		if i.Recommend {
+			t.Fatal("legitimate label lost across restart")
 		}
 	}
 }

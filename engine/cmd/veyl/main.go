@@ -152,6 +152,23 @@ func serve(simMode bool) error {
 	} else if err := restore(ctx, eng, srv, st, keys, lg); err != nil {
 		return err
 	}
+	statePath := ""
+	if db != nil {
+		statePath = env("VEYL_STATE_PATH", filepath.Join(filepath.Dir(env("VEYL_DB_PATH", "/data/veyl.db")), "detect-state.json"))
+		loadState(eng, statePath, lg)
+		go func() {
+			t := time.NewTicker(time.Minute)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					saveState(eng, statePath, lg)
+				}
+			}
+		}()
+	}
 	if len(srv.AdminToken) > 0 && len(srv.AdminToken) < 24 && !simMode {
 		return errors.New("VEYL_ADMIN_TOKEN must be at least 24 characters (or empty to use accounts only)")
 	}
@@ -197,7 +214,45 @@ func serve(simMode bool) error {
 	if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	if statePath != "" {
+		saveState(eng, statePath, lg)
+	}
 	return nil
+}
+
+// saveState writes the detector's in-memory evidence atomically (temp file + rename).
+func saveState(eng *engine.Engine, path string, lg *slog.Logger) {
+	tmp := path + ".tmp"
+	f, err := os.Create(tmp)
+	if err == nil {
+		err = eng.Detect.Save(f, eng.Now())
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		lg.Error("save detector state", "err", err)
+	}
+}
+
+// loadState restores evidence from the last run. A missing or broken file starts fresh.
+func loadState(eng *engine.Engine, path string, lg *slog.Logger) {
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if err == nil {
+		defer f.Close()
+		err = eng.Detect.Load(f, eng.Now())
+	}
+	if err != nil {
+		lg.Error("load detector state, starting fresh", "err", err)
+		return
+	}
+	lg.Info("detector state restored", "sources", eng.Detect.Sources())
 }
 
 // housekeeping applies retention hourly and writes a consistent backup on a schedule.

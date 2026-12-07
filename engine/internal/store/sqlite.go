@@ -195,7 +195,8 @@ var queries = map[string]struct {
 	"allProjects": {false, `SELECT id, tenant_id, read_connection_id, write_connection_id, provider_project_id, name, plan, mode, sensors_installed, allowlist, created_at FROM projects ORDER BY created_at`},
 	"listProjects": {false, `SELECT id, tenant_id, read_connection_id, write_connection_id, provider_project_id, name, plan, mode, sensors_installed, allowlist, created_at
 		FROM projects WHERE tenant_id = ? ORDER BY created_at`},
-	"liveMits":    {false, `SELECT doc FROM mitigations WHERE status IN ('proposed', 'approved', 'applied')`},
+	// Plus a day of a person's unblocks and rejects, so the engine keeps honouring them after a restart.
+	"liveMits":    {false, `SELECT doc FROM mitigations WHERE status IN ('proposed', 'approved', 'applied') OR (status IN ('rolled_back', 'rejected') AND expires_at > ?)`},
 	"lastAudit":   {false, `SELECT seq, hash FROM audit_log ORDER BY seq DESC LIMIT 1`},
 	"userByEmail": {false, `SELECT id, email, password_hash, created_at FROM users WHERE email = ?`},
 	"sessionUser": {false, `SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?`},
@@ -449,7 +450,7 @@ func (s *SQLite) PutMitigation(x model.Mitigation) error {
 }
 
 func (s *SQLite) ListMitigations() ([]model.Mitigation, error) {
-	rows, err := s.stmts["liveMits"].Query()
+	rows, err := s.stmts["liveMits"].Query(ms(time.Now().Add(-25 * time.Hour))) // expires_at is created + TTL (1h)
 	if err != nil {
 		return nil, err
 	}

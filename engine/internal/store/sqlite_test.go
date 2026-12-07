@@ -244,3 +244,19 @@ func TestSQLiteHistory(t *testing.T) {
 		t.Fatal("erasure must remove traffic")
 	}
 }
+
+// A person's unblock is reloaded at startup for a day, so the engine keeps honouring it.
+func TestUnblocksSurviveRestart(t *testing.T) {
+	s, err := OpenSQLite(filepath.Join(t.TempDir(), "v.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := time.Now()
+	_ = s.PutMitigation(model.Mitigation{ID: "recent", TenantID: "t", ProjectID: "p", Status: model.MitRolledBack, CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour)})
+	_ = s.PutMitigation(model.Mitigation{ID: "old", TenantID: "t", ProjectID: "p", Status: model.MitRejected, CreatedAt: now.Add(-48 * time.Hour), ExpiresAt: now.Add(-47 * time.Hour)})
+	ms, err := s.ListMitigations()
+	if err != nil || len(ms) != 1 || ms[0].ID != "recent" {
+		t.Fatalf("got %+v %v, want only the recent unblock", ms, err)
+	}
+}

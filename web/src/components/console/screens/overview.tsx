@@ -77,6 +77,7 @@ export function Overview() {
                   <span className="hidden w-28 shrink-0 font-mono text-[13px] text-fg-2 sm:block">{i.source}</span>
                   <span className="min-w-0 flex-1 truncate text-[14px] text-fg-2">{i.summary}</span>
                   <span className="hidden md:block"><DeltaBadge d={i.delta} /></span>
+                  <time dateTime={i.lastSeen} title={i.lastSeen} className="w-16 shrink-0 text-right text-[12px] whitespace-nowrap tabular-nums text-fg-3">{ago(i.lastSeen, c.now)}</time>
                   <ArrowUpRight className="size-3.5 text-fg-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
                 </Link>
               </li>
