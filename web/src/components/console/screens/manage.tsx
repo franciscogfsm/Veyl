@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Loading, PageHeader } from "@/components/console/common";
 import { ConfirmButton } from "@/components/console/screens/respond";
-import { setTheme, type ThemeMode } from "@/components/console/shell";
+import { go, setTheme, type ThemeMode } from "@/components/console/shell";
 import { Badge, Button, ButtonLink, Empty, Glass, Panel, Segmented, Stat, cx } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { api, useConsole } from "@/lib/console";
@@ -38,7 +38,10 @@ export function Projects() {
                 <span className="text-fg-3">Last telemetry</span><span className="text-right">{p.health ? ago(p.health.lastSuccess, c.now) : "—"}</span>
               </div>
               {c.kind === "live" && (
-                <div className="mt-4 flex justify-end border-t border-line pt-3">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                  {p.id === c.project?.id ? <span className="text-[12px] text-fg-3">Current project</span> : (
+                    <Button size="sm" disabled={c.switchingProject} onClick={async () => { if (await c.selectProject?.(p.id)) go(c.base); }}>Open project</Button>
+                  )}
                   <ConfirmButton label="Remove" confirmLabel="Remove project and its Veyl rules" onConfirm={async () => {
                     try {
                       const r = await api<{ removedRules?: string[] }>(`/api/v1/projects/${p.id}?uninstall=true`, { method: "DELETE" });

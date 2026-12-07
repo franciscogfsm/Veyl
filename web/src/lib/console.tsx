@@ -16,6 +16,8 @@ export interface ConsoleState {
   error?: string;
   project?: Project;
   projects: Project[];
+  switchingProject?: boolean;
+  selectProject?: (id: string) => Promise<boolean>;
   health?: Health;
   incidents: Incident[];
   delta?: DeltaReport;
@@ -194,8 +196,13 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
   const [feed, setFeed] = useState<Observation[]>([]);
   const [now, setNow] = useState(() => new Date()); // client-only provider, so no prerender mismatch
   const pidRef = useRef<string | undefined>(snap?.pid);
+  const [switchingProject, setSwitchingProject] = useState(false);
+  const switching = useRef(false);
+  const version = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (requested?: string) => {
+    if (!requested && switching.current) return false;
+    const revision = version.current;
     // Everything for one project, in a single parallel round.
     const fetchFor = (id?: string) => {
       const q = id ? `?project=${encodeURIComponent(id)}` : "";
@@ -210,26 +217,50 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
     };
     try {
       // The project list and the last-known project's data go out together; only a changed project costs a second round.
-      const guess = pidRef.current;
+      const guess = requested ?? pidRef.current;
       const [ps, early] = await Promise.all([api<(Project & { health: Health })[]>("/api/v1/projects"), guess ? fetchFor(guess).catch(() => undefined) : undefined]);
-      const id = guess && ps.some((p) => p.id === guess) ? guess : ps[0]?.id;
+      const available = guess && ps.some((p) => p.id === guess);
+      if (requested && !available) throw new Error("This project is no longer available.");
+      const id = available ? guess : ps[0]?.id;
       const [incidents, delta, mitigations, audit, health, plan, g, tr] = id === guess && early ? early : await fetchFor(id);
+      if (version.current !== revision) return false;
       pidRef.current = id;
       const next: Snap = { projects: ps, pid: id, incidents, delta, mitigations, audit, health, plan: plan ?? { families: [], rules: [] }, guards: g?.guards ?? [], traffic: tr?.minutes ?? [] };
       setSnap(next);
       try { localStorage.setItem(CACHE_KEY, JSON.stringify(next)); } catch {} // quota: the cache is only a speed-up
       setError(undefined);
+      return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (version.current === revision) {
+        const message = e instanceof Error ? e.message : String(e);
+        if (requested) toast({ title: "Could not open project", body: message, tone: "danger" });
+        else setError(message);
+      }
+      return false;
     } finally {
-      setReady(true);
-      setNow(new Date());
+      if (version.current === revision) {
+        setReady(true);
+        setNow(new Date());
+      }
     }
-  }, []);
+  }, [toast]);
+
+  const selectProject = useCallback(async (id: string) => {
+    if (switching.current) return false;
+    switching.current = true;
+    version.current++;
+    setSwitchingProject(true);
+    try {
+      return await load(id);
+    } finally {
+      switching.current = false;
+      setSwitchingProject(false);
+    }
+  }, [load]);
 
   // Poll only while the tab is visible; catch up as soon as it is shown again.
   useEffect(() => {
-    void Promise.resolve().then(load);
+    void Promise.resolve().then(() => load());
     const t = setInterval(() => document.visibilityState === "visible" && load(), 20_000);
     const onVis = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onVis);
@@ -277,8 +308,8 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
     const P = `/api/v1/projects/${pid}`;
     const post = (path: string, body?: unknown, method = "POST") => api(path, { method, body: body ? JSON.stringify(body) : undefined });
     return {
-      kind: "live", base, ready, error, project, projects, health: health?.health, incidents, delta, mitigations, audit,
-      families: plan.families, sensorRules: plan.rules, trap: plan.plan?.trap, guards, traffic: snap?.traffic ?? [], feed: project ? feed.filter((o) => o.projectId === project.id) : feed, snapshots: [], now, killed: health?.killed ?? false,
+      kind: "live", base, ready, error, project, projects, switchingProject, selectProject, health: health?.health, incidents, delta, mitigations, audit,
+      families: plan.families, sensorRules: plan.rules, trap: plan.plan?.trap, guards, traffic: snap?.traffic ?? [], feed: feed.filter((o) => o.projectId === pid), snapshots: [], now, killed: health?.killed ?? false,
       getIncident: async (id) => (await api<{ incident: Incident }>(`/api/v1/incidents/${encodeURIComponent(id)}`)).incident,
       actions: {
         label: (id, l) => run(l ? `Labelled ${l}` : "Label cleared", () => post(`/api/v1/incidents/${id}/label`, { label: l })),
@@ -292,10 +323,10 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
         promoteGuard: (family, duration) => run(`Guard enabled: ${family}`, () => post(`${P}/guards`, { family, duration, confirm: true })),
         demoteGuard: (family) => run(`Guard removed: ${family}`, () => post(`${P}/guards/${family}`, undefined, "DELETE")),
         installSensors: () => run("Sensors reconciled", () => post(`${P}/sensors`, { confirm: true })),
-        refresh: load,
+        refresh: async () => { await load(); },
       },
     };
-  }, [base, ready, error, snap, feed, now, run, load]);
+  }, [base, ready, error, snap, feed, now, run, load, selectProject, switchingProject]);
 
   return <Ctx.Provider value={state}>{children}</Ctx.Provider>;
 }

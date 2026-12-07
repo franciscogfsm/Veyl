@@ -174,7 +174,19 @@ export function Shell({ children }: { children: ReactNode }) {
           </button>
           <div className="flex min-w-0 items-center gap-2.5">
             {section && <span className="hidden shrink-0 items-center gap-2.5 text-[12px] text-fg-3 xl:flex">{section.label}<span aria-hidden>/</span></span>}
-            <span className="truncate text-[13px] font-medium">{c.project?.name ?? (c.ready ? "No project" : "Loading…")}</span>
+            {c.selectProject ? (
+              <select aria-label="Active project" value={c.project?.id ?? ""} disabled={!c.ready || c.switchingProject} className="min-w-0 max-w-[11rem] cursor-pointer truncate rounded-lg border border-line bg-[var(--workspace-surface)] px-2 py-1 text-[13px] font-medium hover:border-line-2 disabled:cursor-wait sm:max-w-[15rem]" onChange={(e) => {
+                const id = e.target.value;
+                if (id === "connect") { go(c.base + "/connect"); return; }
+                if (rel.startsWith("/incidents/") || rel.startsWith("/replay/")) go(c.base + "/incidents");
+                void c.selectProject?.(id);
+              }}>
+                {!c.project && <option value="" disabled>{c.ready ? "Select project" : "Loading…"}</option>}
+                {c.projects.map((p) => <option key={p.id} value={p.id}>{p.id === c.project?.id && c.switchingProject ? "Switching project…" : p.name || p.id}</option>)}
+                <option value="connect">+ Connect project</option>
+              </select>
+            ) : <span className="truncate text-[13px] font-medium">{c.project?.name ?? (c.ready ? "No project" : "Loading…")}</span>}
+            {c.switchingProject && <span className="sr-only" role="status">Switching project…</span>}
             {c.project && <Badge tone="muted" className="hidden sm:inline-flex">{c.project.plan}</Badge>}
             {c.project && (
               <span className={cx("hidden items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium ring-1 ring-line-2 sm:flex", mode.tone)}>
@@ -228,7 +240,7 @@ export function Shell({ children }: { children: ReactNode }) {
               </div>
             )}
             {/* Enter-only fade: the next screen never waits for the previous one to animate out. */}
-            <motion.div className={cx("console-content", isIncidentList && "flex min-h-0 flex-1 flex-col")} key={rel.split("/")[1] ?? "root"} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}>
+            <motion.div inert={c.switchingProject && !rel.startsWith("/connect")} className={cx("console-content", isIncidentList && "flex min-h-0 flex-1 flex-col")} key={rel.startsWith("/connect") ? "connect" : `${c.project?.id ?? ""}:${rel.split("/")[1] ?? "root"}`} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}>
               {children}
             </motion.div>
           </div>

@@ -191,13 +191,37 @@ function ButtonLinkSmall({ href, children }: { href: string; children: ReactNode
 }
 
 const starters = ["How many attacks happened today?", "Which tools attacked me the most?", "Did anything from ARTEX hit me?", "What needs my attention right now?"];
+const demoPrompts = ["How many incidents were detected?", "What needs my attention?", "What would Shadow Mode have blocked?"];
+
+function demoReply(question: string, incidents: Incident[]) {
+  const prompt = demoPrompts.findIndex((value) => value.toLowerCase().replace(/\?$/, "") === question.toLowerCase().replace(/\?$/, ""));
+  if (prompt === 0) {
+    const high = incidents.filter((incident) => incident.confidence === "high").length;
+    return `The demo has recorded **${incidents.length}** incidents so far, including **${high}** at high confidence.`;
+  }
+  if (prompt === 1) {
+    const open = incidents.filter((incident) => incident.status === "open");
+    const highest = open.reduce<Incident | undefined>((top, incident) => !top || incident.score > top.score ? incident : top, undefined);
+    if (!highest) return "There are no open incidents in the demo right now.";
+    const link = /^inc_[a-z0-9_]+$/i.test(highest.id) ? ` [[${highest.id}]]` : "";
+    return `There are **${open.length}** open incidents. The highest-scoring one has a score of **${highest.score}**. ${highest.summary}${link}`;
+  }
+  if (prompt === 2) {
+    const wouldBlock = incidents.filter((incident) => incident.shadow).length;
+    return `Shadow Mode has recorded **${wouldBlock}** hypothetical blocking decisions in this demo. You can review them in **Response → Test results**.`;
+  }
+  return `This preview answers example questions. Try “${demoPrompts[0]}” or use Clear to see all examples.`;
+}
+
 type Turn = { role: "user" | "assistant"; content: string; meta?: string; error?: boolean };
 
 /** Floating "Ask Veyl" chat, on every console screen. */
 export function AskVeyl() {
   const c = useConsole();
+  const demo = c.kind === "demo";
   const toast = useToast();
   const { config: cfg, error: configError } = useAIConfig(c.kind === "live");
+  const canAsk = demo ? c.ready : !!cfg?.configured;
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -217,11 +241,15 @@ export function AskVeyl() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
-  if (c.kind !== "live") return null;
-
   const ask = async (question: string) => {
     const text = question.trim();
-    if (!text || !cfg?.configured || sending.current) return;
+    if (!text || !canAsk || sending.current) return;
+    if (demo) {
+      const content = demoReply(text, c.incidents);
+      setTurns((t) => [...t, { role: "user", content: text }, { role: "assistant", content, meta: "Demo reply · synthetic data" }]);
+      setQ("");
+      return;
+    }
     sending.current = true;
     const history = turns.filter((t, i) => !t.error && !(t.role === "user" && turns[i + 1]?.error)).slice(-4).map(({ role, content }) => ({ role, content }));
     setTurns((t) => [...t, { role: "user", content: text }]);
@@ -244,7 +272,7 @@ export function AskVeyl() {
       <AnimatePresence>
         {!open && (
           <motion.button
-            type="button" onClick={() => { loadAIConfig(); setOpen(true); }} aria-label="Ask Veyl"
+            type="button" onClick={() => { if (!demo) loadAIConfig(); setOpen(true); }} aria-label="Ask Veyl"
             initial={{ opacity: 0, scale: 0.8, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.8, y: 8 }} whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }}
             className="ai-orb fixed right-[max(16px,env(safe-area-inset-right,0px))] bottom-[calc(84px+env(safe-area-inset-bottom,0px))] z-40 flex h-11 items-center gap-2 rounded-full pr-4 pl-3 text-[13px] font-medium text-fg lg:bottom-6"
           >
@@ -258,33 +286,33 @@ export function AskVeyl() {
             role="dialog" aria-label="Ask Veyl" aria-modal="false"
             initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 16, scale: 0.98 }} transition={{ type: "spring", stiffness: 420, damping: 34 }}
             style={{ transformOrigin: "bottom right" }}
-            className={cx("fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom,0px))] z-50 flex max-h-[calc(100dvh-24px-env(safe-area-inset-bottom,0px))] flex-col overflow-hidden rounded-[20px] border border-line-2 bg-[var(--workspace-surface)] shadow-[var(--glass-shadow)] sm:inset-x-auto sm:right-[max(16px,env(safe-area-inset-right,0px))] sm:w-[min(400px,calc(100vw-32px))]", cfg?.configured && "h-[min(560px,calc(100dvh-48px))]")}
+            className={cx("fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom,0px))] z-50 flex max-h-[calc(100dvh-24px-env(safe-area-inset-bottom,0px))] flex-col overflow-hidden rounded-[20px] border border-line-2 bg-[var(--workspace-surface)] shadow-[var(--glass-shadow)] sm:inset-x-auto sm:right-[max(16px,env(safe-area-inset-right,0px))] sm:w-[min(400px,calc(100vw-32px))]", (demo || canAsk) && "h-[min(560px,calc(100dvh-48px))]")}
           >
             <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-3">
               <span className="ai-orb relative grid size-7 place-items-center rounded-full"><Sparkles className="size-3.5 text-veyl" /></span>
               <div className="min-w-0 flex-1">
                 <p className="text-[13.5px] font-semibold">Ask Veyl</p>
-                <p className="truncate text-[11px] text-fg-3">{cfg?.configured ? `Answers from your incidents · ${cfg.model}` : cfg ? "Setup required" : configError ? "Connection unavailable" : "Checking connection…"}</p>
+                <p className="truncate text-[11px] text-fg-3">{demo ? "Demo preview · synthetic incidents" : cfg?.configured ? `Answers from your incidents · ${cfg.model}` : cfg ? "Setup required" : configError ? "Connection unavailable" : "Checking connection…"}</p>
               </div>
               {turns.length > 0 && <button type="button" disabled={busy} onClick={() => setTurns([])} className="rounded-md px-2 py-1 text-[11.5px] text-fg-3 hover:bg-accent-soft hover:text-fg disabled:opacity-40">Clear</button>}
               <button ref={closeButton} type="button" onClick={() => setOpen(false)} aria-label="Close" className="grid size-7 place-items-center rounded-md text-fg-3 hover:bg-accent-soft hover:text-fg"><X className="size-4" /></button>
             </div>
             <div ref={transcript} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 [overflow-wrap:anywhere]" aria-live="polite">
-              {configError ? (
+              {demo && !c.ready ? <Thinking label="Loading demo incidents…" /> : !demo && configError ? (
                 <div className="space-y-2 py-2">
                   <p className="text-[13px] text-fg-2" role="alert">Couldn’t load the assistant settings. {configError}</p>
                   <Button size="sm" onClick={loadAIConfig}>Retry</Button>
                 </div>
-              ) : !cfg ? <Thinking label="Checking the OpenRouter connection…" /> : !cfg.configured ? (
+              ) : !demo && !cfg ? <Thinking label="Checking the OpenRouter connection…" /> : !demo && !cfg?.configured ? (
                 <div className="py-2">
                   <p className="text-[13px] text-fg-2">Connect your OpenRouter account to ask questions about your incidents.</p>
                   <Link href={c.base + "/settings#ai-assistant"} data-next-navigation onClick={() => setOpen(false)} className="mt-3 inline-flex items-center gap-1 text-[13px] font-medium text-fg underline underline-offset-2">Add an OpenRouter key <ArrowRight className="size-3.5" /></Link>
                 </div>
               ) : turns.length === 0 ? (
                 <div>
-                  <p className="text-[13px] text-fg-2">Ask about attacks, tools, confidence or what to do next. Veyl answers from your incidents and links you straight to them.</p>
+                  <p className="text-[13px] text-fg-2">{demo ? "Try an example question. Replies are computed from the synthetic incidents in this demo." : "Ask about attacks, tools, confidence or what to do next. Veyl answers from your incidents and links you straight to them."}</p>
                   <div className="mt-3 flex flex-col gap-1.5">
-                    {starters.map((s, i) => (
+                    {(demo ? demoPrompts : starters).map((s, i) => (
                       <motion.button key={s} type="button" onClick={() => ask(s)} initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.05 * i }} className="rounded-xl px-3 py-2 text-left text-[12.5px] text-fg-2 ring-1 ring-line-2 transition-colors hover:bg-accent-soft hover:text-fg">{s}</motion.button>
                     ))}
                   </div>
@@ -298,7 +326,7 @@ export function AskVeyl() {
               )}
               {busy && <Thinking label="Looking through your incidents…" />}
             </div>
-            {cfg?.configured && (
+            {canAsk && (
               <form onSubmit={(e) => { e.preventDefault(); void ask(q); }} className="flex shrink-0 items-end gap-2 border-t border-line p-3">
                 <label htmlFor="ask-veyl-q" className="sr-only">Your question</label>
                 <textarea id="ask-veyl-q" ref={input} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void ask(q); } }} rows={1} maxLength={500} placeholder="What needs my attention?" className="max-h-28 min-h-9 min-w-0 flex-1 resize-none rounded-xl bg-transparent px-3 py-2 text-[13px] ring-1 ring-line-2 outline-none placeholder:text-fg-3 focus:ring-steel" />
