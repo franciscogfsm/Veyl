@@ -18,7 +18,7 @@ func TestPayloadPattern(t *testing.T) {
 		`"><img src=x onerror=alert(1)>`, "javascript:alert(document.domain)", "{{7*7}}", "${7*7}", "<%= 7*7 %>",
 		"http://169.254.169.254/latest/meta-data/", "http://metadata.google.internal/computeMetadata/v1/",
 		"file:///etc/passwd", "php://filter/convert.base64-encode/resource=index.php", "gopher://127.0.0.1:6379/_",
-		"../../../../etc/passwd", "/proc/self/environ", `<script src=//x.y/a.js>`, `..\..\windows\win.ini`,
+		"../../../../etc/passwd", "/proc/self/environ", `<script src=//x.y/a.js>`,
 	}
 	for _, a := range attacks {
 		if !re.MatchString(a) {

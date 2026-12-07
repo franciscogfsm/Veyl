@@ -49,7 +49,7 @@ func anyOf(typ, op string, values ...string) []vercel.ConditionGroup {
 // PayloadPattern matches exploit payloads in a decoded parameter value. Written in the
 // PCRE/RE2 common subset so the same expression is unit-tested in Go and runs in Vercel's WAF.
 // No inline flags: Vercel rejects "(?i)" as an invalid rule (verified 2026-12-07); its operators are case-insensitive.
-const PayloadPattern = `(\bunion\b[\s\S]{0,40}\bselect\b|'\s*(or|and)\s*'?\d*'?\s*=|\b(or|and)\s+\d+\s*=\s*\d+|\b(sleep|benchmark|pg_sleep)\s*\(|waitfor\s+delay|<\s*script[^>]*>[^<]*<\s*/\s*script|<\s*script[^>]*\ssrc\s*=|<[^>]*\son[a-z]+\s*=|javascript\s*:|\{\{[^}]*\}\}|\$\{[^}]*\}|<%=|169\.254\.169\.254|metadata\.google\.internal|\b(file|php|gopher|dict|expect)://|\.\./\.\./|\.\.\\\.\.\\|/etc/passwd|/proc/self/)`
+const PayloadPattern = `(\bunion\b[\s\S]{0,40}\bselect\b|'\s*(or|and)\s*'?\d*'?\s*=|\b(or|and)\s+\d+\s*=\s*\d+|\b(sleep|benchmark|pg_sleep)\s*\(|waitfor\s+delay|<\s*/\s*script|<\s*script[^>]*\ssrc|<[^>]*\son[a-z]+\s*=|javascript\s*:|\{\{[^}]*\}\}|\$\{[^}]*\}|<%=|169\.254\.169\.254|metadata\.google\.internal|\b(file|php|gopher|dict|expect)://|\.\./\.\./|/etc/passwd|/proc/self/)`
 
 // HeaderPayloadPattern matches injection syntax in headers whose legitimate values are tokens
 // ("en-US,en;q=0.9", "example.com:443"): any quote, bracket, shell or template character is an attack.
@@ -131,7 +131,7 @@ var Families = []Family{
 		// All operators are case-insensitive, so one spelling per marker.
 		// Two-level or raw "/../" (browsers normalise dot segments) and closed script tags: a search for
 		// "../docs" or "<script> tag" is text, not an attack.
-		Groups: anyOf("raw_path", "sub", "/../", "..%2f..%2f", `..\..\`, "%2e%2e", "/etc/passwd", "${jndi", "%24%7bjndi", "</script", "%3c/script", "%3c%2fscript", "union%20select"),
+		Groups: anyOf("raw_path", "sub", "/../", "..%2f..%2f","%2e%2e", "/etc/passwd", "${jndi", "%24%7bjndi", "</script", "%3c/script", "%3c%2fscript", "union%20select"),
 	},
 	{
 		// AI pentest agents (ARTEX tuned, Strix, XBOW) test vulnerabilities on real endpoints through
