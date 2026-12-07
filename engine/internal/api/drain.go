@@ -1,0 +1,128 @@
+package api
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha1"
+	"encoding/hex"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/franciscogfsm/Veyl/engine/internal/engine"
+	"github.com/franciscogfsm/Veyl/engine/internal/telemetry"
+	"github.com/franciscogfsm/Veyl/engine/internal/vercel"
+)
+
+const maxDrainBody = 2 << 20 // Vercel batches up to 1 MB
+
+// drainSecret signs one project's drain. Derived from the master key, so nothing is stored.
+func (s *Server) drainSecret(id string) string { return s.Keys.Derive("drain:" + id) }
+
+// drainIngest receives a Vercel Log Drain delivery (public, authenticated by the signature).
+func (s *Server) drainIngest(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeErr(w, 413, "payload too large")
+		return
+	}
+	m := hmac.New(sha1.New, []byte(s.drainSecret(id)))
+	m.Write(body)
+	if !hmac.Equal([]byte(hex.EncodeToString(m.Sum(nil))), []byte(strings.ToLower(r.Header.Get("X-Vercel-Signature")))) {
+		writeErr(w, 403, "invalid signature")
+		return
+	}
+	logs, lines := telemetry.ParseDrain(body)
+	if !s.Eng.IngestDrain(r.Context(), id, logs, lines, len(body)) {
+		writeErr(w, 404, "unknown project")
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) publicURL(r *http.Request) string {
+	if s.PublicURL != "" {
+		return strings.TrimRight(s.PublicURL, "/")
+	}
+	return "https://" + r.Host
+}
+
+func drainErr(err error) (int, string) {
+	switch {
+	case vercel.IsStatus(err, 402):
+		return 402, "Log Drains need a Vercel Pro or Enterprise team."
+	case vercel.IsStatus(err, 401), vercel.IsStatus(err, 403):
+		return 403, "Your saved Vercel token can't manage drains. Reconnect with a token that has full access to this team."
+	}
+	return 502, safeErr(err)
+}
+
+func (s *Server) enableDrain(w http.ResponseWriter, r *http.Request, p principal) {
+	rec, _, ok := s.project(w, r, p)
+	if !ok {
+		return
+	}
+	cl := s.Eng.WriteClient(rec.ID)
+	if cl == nil {
+		writeErr(w, 403, "Veyl needs write access to add the Log Drain. Install the sensors first; that grants it.")
+		return
+	}
+	drains, err := cl.ListDrains(r.Context())
+	if err != nil {
+		code, msg := drainErr(err)
+		writeErr(w, code, msg)
+		return
+	}
+	d, found := engine.FindDrain(drains, rec.ID)
+	if !found {
+		endpoint := s.publicURL(r) + engine.DrainPath + rec.ID
+		if d, err = cl.CreateDrain(r.Context(), "Veyl "+truncate(rec.Name, 40), rec.ProviderProjectID, endpoint, s.drainSecret(rec.ID)); err != nil {
+			code, msg := drainErr(err)
+			writeErr(w, code, msg)
+			return
+		}
+		s.auditLog(p, rec.ID, "drain.created", map[string]string{"id": d.ID})
+	}
+	s.Eng.SetDrain(rec.ID, &d)
+	writeJSON(w, 200, map[string]any{"drain": engine.DrainView(d, nil), "created": !found})
+}
+
+func (s *Server) disableDrain(w http.ResponseWriter, r *http.Request, p principal) {
+	rec, _, ok := s.project(w, r, p)
+	if !ok {
+		return
+	}
+	cl := s.Eng.WriteClient(rec.ID)
+	if cl == nil {
+		writeErr(w, 403, "Veyl has no write access to this project. Remove the drain in Vercel: Team Settings, Drains.")
+		return
+	}
+	n, err := removeDrains(r.Context(), cl, rec.ID)
+	if err != nil {
+		code, msg := drainErr(err)
+		writeErr(w, code, msg)
+		return
+	}
+	s.Eng.SetDrain(rec.ID, nil)
+	s.auditLog(p, rec.ID, "drain.removed", nil)
+	writeJSON(w, 200, map[string]int{"removed": n})
+}
+
+// removeDrains deletes every drain that delivers to project id.
+func removeDrains(ctx context.Context, cl *vercel.Client, id string) (int, error) {
+	drains, err := cl.ListDrains(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, d := range drains {
+		if strings.HasSuffix(d.Delivery.Endpoint, engine.DrainPath+id) {
+			if err := cl.DeleteDrain(ctx, d.ID); err != nil {
+				return n, err
+			}
+			n++
+		}
+	}
+	return n, nil
+}

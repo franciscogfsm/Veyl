@@ -9,8 +9,11 @@ package crypto
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -19,6 +22,7 @@ import (
 type Keyring struct {
 	primary string
 	keys    map[string]cipher.AEAD
+	derive  []byte // primary key material, only for Derive
 }
 
 func Parse(spec string) (*Keyring, error) {
@@ -40,7 +44,7 @@ func Parse(spec string) (*Keyring, error) {
 		aead, _ := cipher.NewGCM(block)
 		k.keys[id] = aead
 		if k.primary == "" {
-			k.primary = id
+			k.primary, k.derive = id, raw
 		}
 	}
 	if k.primary == "" {
@@ -75,6 +79,14 @@ func (k *Keyring) Open(sealed, recordID string) ([]byte, error) {
 		return nil, errors.New("decryption failed") // never echo inputs
 	}
 	return pt, nil
+}
+
+// Derive returns a stable secret for label (e.g. a webhook signing secret), so it never
+// needs storing. It changes when the primary key changes.
+func (k *Keyring) Derive(label string) string {
+	m := hmac.New(sha256.New, k.derive)
+	m.Write([]byte("veyl-derive:" + label))
+	return hex.EncodeToString(m.Sum(nil))
 }
 
 // NeedsRotation reports whether a ciphertext was sealed with a non-primary key.

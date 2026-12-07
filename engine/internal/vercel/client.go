@@ -397,3 +397,49 @@ func (c *Client) ListProjects(ctx context.Context) ([]map[string]string, error) 
 	}
 	return out, nil
 }
+
+// Drain is a Vercel Log Drain (GET/POST /v1/drains). Only the fields Veyl reads.
+type Drain struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Status         string `json:"status"` // enabled | disabled | errored
+	DisabledReason string `json:"disabledReason,omitempty"`
+	Delivery       struct {
+		Endpoint string `json:"endpoint"`
+	} `json:"delivery"`
+	DeliveryStats *struct {
+		State     string `json:"state"` // healthy | failing | unknown
+		Delivered int64  `json:"totalSuccessfulDeliveries"`
+		Failed    int64  `json:"totalFailedDeliveries"`
+	} `json:"deliveryStats,omitempty"`
+}
+
+func (c *Client) ListDrains(ctx context.Context) ([]Drain, error) {
+	var out struct{ Drains []Drain }
+	err := c.do(ctx, http.MethodGet, "/v1/drains", url.Values{}, nil, &out)
+	return out.Drains, err
+}
+
+// CreateDrain sends one project's request logs (build logs excluded) to endpoint as NDJSON,
+// signed with secret in x-vercel-signature.
+func (c *Client) CreateDrain(ctx context.Context, name, projectID, endpoint, secret string) (Drain, error) {
+	body := map[string]any{
+		"name": name, "projects": "some", "projectIds": []string{projectID},
+		"schemas": map[string]any{"log": map[string]string{"version": "v1"}},
+		"filter":  map[string]any{"version": "v2", "filter": map[string]string{"type": "odata", "text": "log/source ne 'build'"}},
+		"delivery": map[string]any{"type": "http", "endpoint": endpoint, "encoding": "ndjson", "compression": "none",
+			"headers": map[string]string{}, "secret": secret},
+		"source": map[string]string{"kind": "self-served"},
+	}
+	var d Drain
+	err := c.do(ctx, http.MethodPost, "/v1/drains", url.Values{}, body, &d)
+	return d, err
+}
+
+// DeleteDrain removes a drain; an already-deleted drain is not an error.
+func (c *Client) DeleteDrain(ctx context.Context, id string) error {
+	if err := c.do(ctx, http.MethodDelete, "/v1/drains/"+url.PathEscape(id), url.Values{}, nil, nil); err != nil && !IsStatus(err, 404) {
+		return err
+	}
+	return nil
+}

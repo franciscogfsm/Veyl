@@ -113,22 +113,27 @@ func (n *Normalizer) Normalize(projectID string, rows []vercel.ActionRow, idx Ru
 			ProjectID: projectID, Source: r.PublicIP, Host: r.Host, RuleID: r.RuleID, RuleName: name,
 			Outcome: outcome(r.Action), Count: delta, Start: start, End: end, Active: r.IsActive,
 		}
-		switch {
-		case r.ActionType == "system-action":
-			o.Kind = model.KindSystem
-		case name == sensor.EnforceName || strings.HasPrefix(name, sensor.GuardPrefix):
-			o.Kind = model.KindVeyl
-		case strings.HasPrefix(name, sensor.Prefix):
-			o.Kind = model.KindSensor
-			o.Family, _ = sensor.FamilyFromRuleName(name)
-		case r.ActionType == "customer-action" || name != "":
-			o.Kind = model.KindCustomer
-		default:
-			o.Kind = model.KindUnknown
-		}
+		classify(&o, r.ActionType)
 		out = append(out, o)
 	}
 	return out
+}
+
+func classify(o *model.Observation, actionType string) {
+	name := o.RuleName
+	switch {
+	case actionType == "system-action":
+		o.Kind = model.KindSystem
+	case name == sensor.EnforceName || strings.HasPrefix(name, sensor.GuardPrefix):
+		o.Kind = model.KindVeyl
+	case strings.HasPrefix(name, sensor.Prefix):
+		o.Kind = model.KindSensor
+		o.Family, _ = sensor.FamilyFromRuleName(name)
+	case actionType == "customer-action" || name != "":
+		o.Kind = model.KindCustomer
+	default:
+		o.Kind = model.KindUnknown
+	}
 }
 
 // Watermark returns the poll start to use next: re-read a short overlap so long-running

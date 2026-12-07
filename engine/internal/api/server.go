@@ -43,6 +43,7 @@ type Server struct {
 	AllowSignup bool   // open email/password registration
 	FirstSignup bool   // registration open only until the first account exists (owner setup)
 	TrustProxy  bool   // behind Caddy: client IP from the proxy-appended X-Forwarded-For
+	PublicURL   string // https://<api domain>; Log Drains deliver here. Empty: the request's host
 	VercelAPI   string // override for sim mode
 	VercelHTTP  *http.Client
 	Log         *slog.Logger
@@ -80,6 +81,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/auth/config", s.authConfig)
 	mux.HandleFunc("POST /api/v1/auth/signup", s.signup)
 	mux.HandleFunc("POST /api/v1/auth/login", s.login)
+	mux.HandleFunc("POST "+engine.DrainPath+"{id}", s.drainIngest)
 
 	auth := func(h func(http.ResponseWriter, *http.Request, principal)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -103,6 +105,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/projects/{id}/write", auth(s.grantWrite))
 	mux.HandleFunc("GET /api/v1/projects/{id}/sensors/plan", auth(s.sensorPlan))
 	mux.HandleFunc("POST /api/v1/projects/{id}/trap/check", auth(s.trapCheck))
+	mux.HandleFunc("POST /api/v1/projects/{id}/drain", auth(s.enableDrain))
+	mux.HandleFunc("DELETE /api/v1/projects/{id}/drain", auth(s.disableDrain))
 	mux.HandleFunc("PUT /api/v1/projects/{id}/allowlist", auth(s.setAllowlist))
 	mux.HandleFunc("POST /api/v1/projects/{id}/killswitch", auth(s.kill))
 	mux.HandleFunc("DELETE /api/v1/projects/{id}/killswitch", auth(s.release))
@@ -145,7 +149,11 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			w.WriteHeader(204)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		limit := int64(64 << 10)
+		if strings.HasPrefix(r.URL.Path, engine.DrainPath) {
+			limit = maxDrainBody
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }
@@ -939,11 +947,20 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request, p princip
 		shared = shared || ex.ID != rec.ID && ex.ProviderProjectID == rec.ProviderProjectID
 	}
 	var removed []string
-	if r.URL.Query().Get("uninstall") == "true" && rec.WriteConnectionID != "" && !shared {
+	drains := 0
+	if r.URL.Query().Get("uninstall") == "true" && rec.WriteConnectionID != "" {
 		var err error
-		if removed, err = s.Eng.Mit.Uninstall(r.Context(), rec.ID, p.user); err != nil {
-			writeErr(w, 502, "could not remove Veyl rules: "+safeErr(err)+". Project kept connected.")
-			return
+		if cl := s.Eng.WriteClient(rec.ID); cl != nil {
+			if drains, err = removeDrains(r.Context(), cl, rec.ID); err != nil {
+				writeErr(w, 502, "could not remove the Veyl Log Drain: "+safeErr(err)+". Project kept connected.")
+				return
+			}
+		}
+		if !shared {
+			if removed, err = s.Eng.Mit.Uninstall(r.Context(), rec.ID, p.user); err != nil {
+				writeErr(w, 502, "could not remove Veyl rules: "+safeErr(err)+". Project kept connected.")
+				return
+			}
 		}
 	}
 	s.Eng.RemoveProject(rec.ID)
@@ -952,7 +969,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request, p princip
 		return
 	}
 	s.auditLog(p, rec.ID, "project.disconnected", map[string]string{"removed_rules": strings.Join(removed, ",")})
-	writeJSON(w, 200, map[string]any{"deleted": rec.ID, "removedRules": removed})
+	writeJSON(w, 200, map[string]any{"deleted": rec.ID, "removedRules": removed, "removedDrains": drains})
 }
 
 func (s *Server) eraseTenant(w http.ResponseWriter, r *http.Request, p principal) {

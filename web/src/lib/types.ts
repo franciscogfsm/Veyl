@@ -150,6 +150,22 @@ export interface Health {
   canWrite: boolean;
   api: { calls: number; throttled: number; remaining: number; resetUnix: number };
   missingPermission?: string;
+  drain?: DrainHealth;
+}
+
+/** The Vercel Log Drain that streams a project's request logs to Veyl. */
+export interface DrainHealth {
+  id: string;
+  status: "enabled" | "disabled" | "errored";
+  state?: "healthy" | "failing" | "unknown";
+  reason?: string;
+  delivered24h: number;
+  failed24h: number;
+  lastDelivery: string;
+  requests: number;
+  lines: number;
+  bytes: number;
+  since: string;
 }
 
 export interface Project {

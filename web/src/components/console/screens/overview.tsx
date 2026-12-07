@@ -4,6 +4,7 @@ import { ArrowUpRight, Download, Play } from "@/components/brand/icons";
 import Link from "next/link";
 import { AreaChart, Bar, DeltaFlow, Legend } from "@/components/charts/charts";
 import { ConfBadge, DeltaBadge, Loading, PageHeader, TextLink, activitySeries } from "@/components/console/common";
+import { DrainCard } from "@/components/console/drain";
 import { Badge, Button, ButtonLink, Glass, Panel, Stat } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
 import { ago, dur, fam, n } from "@/lib/format";
@@ -62,6 +63,7 @@ export function Overview() {
         <Glass className="p-4 sm:p-5"><Stat label="Shadow decisions" value={d.shadowWouldMitigate} hint={`≥ ${n(d.shadowAllowedAfter)} matched requests allowed after Veyl would have blocked`} /></Glass>
         <Glass className="p-4 sm:p-5"><Stat label="Open incidents" value={c.incidents.filter((i) => i.status === "open").length} hint={`${c.incidents.filter((i) => i.confidence === "high").length} high confidence`} /></Glass>
       </div>
+      <div className="mt-4"><DrainCard /></div>
       <div className="mt-4 grid gap-4 xl:grid-cols-[1.35fr_1fr]">
         <Panel title="Protection Delta" sub="Suspicious sources, by what actually happened to them" action={<TextLink href={c.base + "/delta"}>Details</TextLink>}>
           <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={200} />
@@ -98,7 +100,7 @@ export function Overview() {
               <Bar value={h?.rulesUsed ?? 0} max={h?.ruleLimit ?? 40} color="var(--steel)" />
             </div>
             <div className="flex justify-between"><span className="text-fg-3">Newest matched telemetry</span><span className="tabular">{h ? (h.freshnessLagNs <= 0 ? "live" : dur(h.freshnessLagNs)) : "—"}</span></div>
-            <div className="flex justify-between"><span className="text-fg-3">Adaptive poll interval</span><span className="tabular">{h ? dur(h.intervalNs) : "—"}</span></div>
+            <div className="flex justify-between"><span className="text-fg-3">Telemetry source</span><span className="tabular">{h?.drain?.status === "enabled" ? "Log Drain, streaming" : h ? `Firewall API, every ${dur(h.intervalNs)}` : "—"}</span></div>
             <div>
               <p className="mb-2 text-fg-3">Log-only sensors</p>
               <div className="flex flex-wrap gap-1.5">
@@ -107,7 +109,9 @@ export function Overview() {
               </div>
               {c.trap && c.project.write_connection_id && <TextLink href={c.base + "/policies"}>Set up the robots.txt trap</TextLink>}
             </div>
-            <p className="text-[12px] leading-relaxed text-fg-3">Veyl reads policy-level aggregates from the Vercel Firewall API. It never sees request bodies, headers or cookies, and it is not in your request path.</p>
+            <p className="text-[12px] leading-relaxed text-fg-3">{h?.drain?.status === "enabled"
+              ? "Veyl keeps only the IP, host, time and matched rule of each request in the Log Drain. It drops paths, messages, headers and bodies, and it is not in your request path."
+              : "Veyl reads policy-level aggregates from the Vercel Firewall API. It never sees request bodies, headers or cookies, and it is not in your request path."}</p>
           </div>
         </Panel>
       </div>
@@ -123,6 +127,14 @@ function LiveStatus({ h, now, healthHref }: { h?: Health; now: Date; healthHref:
         <span className="size-1.5 rounded-full bg-ember" />
         <span className="text-fg-2">Can&apos;t read your firewall{h.missingPermission ? `: the token needs ${h.missingPermission}` : ""}.</span>
         <Link href={healthHref} className="underline underline-offset-4 hover:text-fg">See what&apos;s wrong</Link>
+      </span>
+    );
+  }
+  if (h?.drain?.status === "enabled") {
+    return (
+      <span className="inline-flex items-center gap-2">
+        <span className="pulse-dot size-1.5 rounded-full bg-veyl" />
+        {ago(h.drain.lastDelivery, now) === "not yet" ? "Log Drain on. Waiting for Vercel's first delivery." : `Streaming from your Log Drain. Last delivery ${ago(h.drain.lastDelivery, now)}.`}
       </span>
     );
   }

@@ -57,6 +57,50 @@ type Health struct {
 	CanWrite          bool          `json:"canWrite"`
 	API               vercel.Stats  `json:"api"`
 	MissingPermission string        `json:"missingPermission,omitempty"`
+	Drain             *DrainHealth  `json:"drain,omitempty"`
+}
+
+// DrainPath + project ID is where a project's Vercel Log Drain delivers.
+const DrainPath = "/api/v1/drains/vercel/"
+
+// DrainHealth describes the Vercel Log Drain that streams a project's request logs to Veyl.
+type DrainHealth struct {
+	ID           string    `json:"id"`
+	Status       string    `json:"status"`          // enabled | disabled | errored (Vercel)
+	State        string    `json:"state,omitempty"` // healthy | failing | unknown (last 24h, Vercel)
+	Reason       string    `json:"reason,omitempty"`
+	Delivered24h int64     `json:"delivered24h"`
+	Failed24h    int64     `json:"failed24h"`
+	LastDelivery time.Time `json:"lastDelivery"`
+	Requests     int64     `json:"requests"` // firewall-tagged requests received since the engine started
+	Lines        int64     `json:"lines"`    // all log lines received since the engine started
+	Bytes        int64     `json:"bytes"`    // payload bytes received since Since: what Vercel bills drains by
+	Since        time.Time `json:"since"`
+}
+
+// On reports whether the drain is the project's telemetry source (events polling is skipped).
+func (d *DrainHealth) On() bool { return d != nil && d.Status == "enabled" }
+
+// DrainView converts a Vercel drain, keeping counters Veyl tracks itself from prev.
+func DrainView(d vercel.Drain, prev *DrainHealth) *DrainHealth {
+	v := &DrainHealth{ID: d.ID, Status: d.Status, Reason: d.DisabledReason}
+	if d.DeliveryStats != nil {
+		v.State, v.Delivered24h, v.Failed24h = d.DeliveryStats.State, d.DeliveryStats.Delivered, d.DeliveryStats.Failed
+	}
+	if prev != nil {
+		v.LastDelivery, v.Requests, v.Lines, v.Bytes, v.Since = prev.LastDelivery, prev.Requests, prev.Lines, prev.Bytes, prev.Since
+	}
+	return v
+}
+
+// FindDrain returns the drain delivering to project id, if any.
+func FindDrain(drains []vercel.Drain, id string) (vercel.Drain, bool) {
+	for _, d := range drains {
+		if strings.HasSuffix(d.Delivery.Endpoint, DrainPath+id) {
+			return d, true
+		}
+	}
+	return vercel.Drain{}, false
 }
 
 type runtime struct {
@@ -206,6 +250,10 @@ func (e *Engine) Project(id string) (store.Project, Health, bool) {
 	}
 	r.mu.Lock()
 	h, rec := r.health, r.rec
+	if h.Drain != nil {
+		d := *h.Drain
+		h.Drain = &d
+	}
 	r.mu.Unlock()
 	h.API = r.read.Stats()
 	if p, ok := e.Mit.Policy(id); ok {
@@ -314,41 +362,29 @@ func (e *Engine) PollOnce(ctx context.Context, id string) error {
 			return e.fail(r, err)
 		}
 	}
+	r.mu.Lock()
+	idx, drainOn := r.idx, r.health.Drain.On()
+	r.mu.Unlock()
+	if drainOn { // the drain delivers every firewall-tagged request; polling as well would count them twice
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.lastPoll = now
+		r.health.LastSuccess, r.health.LastError, r.health.ConsecutiveErrors = now, "", 0
+		r.health.RowsLastPoll, r.health.Truncated, r.health.Interval = 0, false, e.Opt.MaxInterval
+		r.next = now.Add(e.Opt.MaxInterval)
+		return nil
+	}
 	rows, truncated, err := r.read.ListEvents(ctx, rec.ProviderProjectID, since, now, e.Opt.MaxPages)
 	if err != nil {
 		return e.fail(r, err)
 	}
-	r.mu.Lock()
-	idx := r.idx
-	r.mu.Unlock()
 	obs := r.norm.Normalize(rec.ID, rows, idx)
-	changed := e.Detect.Process(rec.TenantID, rec.ID, obs, now)
-	for i := range obs {
-		e.publish(rec.TenantID, LiveEvent{Type: "observation", ProjectID: id, Obs: &obs[i]})
-	}
-	for i := range changed {
-		inc := changed[i]
-		if err := e.Store.PutIncident(inc); err != nil {
-			e.Log.Error("persist incident", "err", err)
-		}
-		e.publish(rec.TenantID, LiveEvent{Type: "incident", ProjectID: id, Incident: &inc})
-		if _, err := e.Mit.Consider(ctx, inc); err != nil {
-			e.Log.Warn("mitigation", "project", id, "err", err)
-		}
-	}
+	changed := e.process(ctx, r, rec, obs, now)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, o := range obs {
-		if o.End.After(r.health.NewestData) {
-			r.health.NewestData = o.End
-		}
-	}
 	r.lastPoll = now
 	r.health.LastSuccess, r.health.LastError, r.health.ConsecutiveErrors = now, "", 0
 	r.health.RowsLastPoll, r.health.Truncated = len(rows), truncated
-	if !r.health.NewestData.IsZero() {
-		r.health.FreshnessLag = now.Sub(r.health.NewestData)
-	}
 	// Adaptive polling: faster while sensors fire, slower when quiet, never below Min.
 	sensorHits := 0
 	for _, o := range obs {
@@ -371,6 +407,83 @@ func (e *Engine) PollOnce(ctx context.Context, id string) error {
 	return nil
 }
 
+// process runs observations through detection and mitigation and publishes them live.
+func (e *Engine) process(ctx context.Context, r *runtime, rec store.Project, obs []model.Observation, now time.Time) []model.Incident {
+	changed := e.Detect.Process(rec.TenantID, rec.ID, obs, now)
+	for i := range obs {
+		e.publish(rec.TenantID, LiveEvent{Type: "observation", ProjectID: rec.ID, Obs: &obs[i]})
+	}
+	for i := range changed {
+		inc := changed[i]
+		if err := e.Store.PutIncident(inc); err != nil {
+			e.Log.Error("persist incident", "err", err)
+		}
+		e.publish(rec.TenantID, LiveEvent{Type: "incident", ProjectID: rec.ID, Incident: &inc})
+		if _, err := e.Mit.Consider(ctx, inc); err != nil {
+			e.Log.Warn("mitigation", "project", rec.ID, "err", err)
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, o := range obs {
+		if o.End.After(r.health.NewestData) {
+			r.health.NewestData = o.End
+		}
+	}
+	if !r.health.NewestData.IsZero() {
+		r.health.FreshnessLag = now.Sub(r.health.NewestData)
+	}
+	return changed
+}
+
+// IngestDrain processes one Log Drain delivery for project id; false when the project is unknown.
+func (e *Engine) IngestDrain(ctx context.Context, id string, logs []telemetry.DrainLog, lines, bytes int) bool {
+	e.mu.RLock()
+	r := e.proj[id]
+	e.mu.RUnlock()
+	if r == nil {
+		return false
+	}
+	now := e.Now()
+	r.mu.Lock()
+	rec, idx := r.rec, r.idx
+	r.mu.Unlock()
+	obs := r.norm.Drain(rec.ID, rec.ProviderProjectID, logs, idx)
+	e.process(ctx, r, rec, obs, now)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.health.Drain == nil { // delivering before the next config refresh has seen it
+		r.health.Drain = &DrainHealth{Status: "enabled"}
+	}
+	r.health.Drain.LastDelivery = now
+	r.health.Drain.Lines += int64(lines)
+	if r.health.Drain.Since.IsZero() {
+		r.health.Drain.Since = now
+	}
+	r.health.Drain.Bytes += int64(bytes)
+	for _, o := range obs {
+		r.health.Drain.Requests += o.Count
+	}
+	return true
+}
+
+// SetDrain records a drain Veyl just created (d) or removed (nil).
+func (e *Engine) SetDrain(id string, d *vercel.Drain) {
+	e.mu.RLock()
+	r := e.proj[id]
+	e.mu.RUnlock()
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d == nil {
+		r.health.Drain = nil
+		return
+	}
+	r.health.Drain = DrainView(*d, r.health.Drain)
+}
+
 func (e *Engine) refreshConfig(ctx context.Context, r *runtime) error {
 	r.mu.Lock()
 	pid, tenant, id := r.rec.ProviderProjectID, r.rec.TenantID, r.rec.ID
@@ -379,8 +492,16 @@ func (e *Engine) refreshConfig(ctx context.Context, r *runtime) error {
 	if err != nil {
 		return err
 	}
+	drains, derr := r.read.ListDrains(ctx) // a token without drain access keeps the last known state
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if derr == nil {
+		if d, ok := FindDrain(drains, id); ok {
+			r.health.Drain = DrainView(d, r.health.Drain)
+		} else {
+			r.health.Drain = nil
+		}
+	}
 	r.cfgAt = e.Now()
 	r.health.MissingPermission = ""
 	r.idx = telemetry.IndexConfig(cfg)

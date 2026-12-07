@@ -157,11 +157,12 @@ The dashboard can also run on Vercel instead: [![Deploy with Vercel](https://ver
 1. **Connect Vercel** and authorize **Firewall: Read Only**, or paste a [Vercel access token](https://vercel.com/account/settings/tokens). Veyl finds the team itself and asks only when the token sees several.
 2. Pick a project. Shadow Mode starts and nothing changes on your firewall.
 3. Optional: one click installs the log-only sensors. It authorizes **Firewall: Read and Write** (or reuses your token) and attaches it to that project.
-4. When the evidence earns it, switch to Approval mode or promote a guard.
+4. **Turn on the Log Drain** (Overview, one click, Vercel Pro). Vercel's events API does not report log-only sensor matches, so without it Shadow Mode only sees Vercel's own challenges. Veyl creates the drain in your team with a signing secret it derives from the master key. It keeps only the IP, host, time and matched rule of each request, never paths, messages, headers or bodies. Vercel bills drains at $0.50 per GB, about $0.50 per million requests; the card measures the real number and projects it to 30 days. **Turn off** deletes the drain from Vercel, and so does disconnecting the project.
+5. When the evidence earns it, switch to Approval mode or promote a guard.
 
 Sign in with Vercel needs two Vercel integrations registered by the operator (`VEYL_VERCEL_*`). Without them the dashboard shows the token form directly.
 
-Disconnecting removes every `veyl:*` rule and revokes the grant.
+Disconnecting removes every `veyl:*` rule and the Veyl Log Drain, and revokes the grant.
 
 ### Configuration
 
@@ -252,6 +253,7 @@ Found a vulnerability? Please report it privately through GitHub's private vulne
 ## Honest limitations
 
 - The events API has **no paths, user agents, JA4 or per-request timestamps**. Veyl cannot reconstruct request sequences and does not pretend to.
+- Without the Log Drain, the events API reports Vercel's system challenges and persistent deny rules only. Log-only sensor matches and request-only guard denies never appear there (verified on a live account), so Shadow Mode sees little. The drain needs Vercel Pro or Enterprise.
 - Detection is delayed by provider telemetry. Veyl is a fast second line of defence, not an inline WAF.
 - Sources are IPs. NAT, VPNs and residential proxies can merge or split real actors.
 - IP-list mitigations need Veyl to remove them. Guards do not.

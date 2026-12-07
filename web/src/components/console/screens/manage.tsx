@@ -67,6 +67,7 @@ export function Health() {
     ["Firewall: Read and Write", h.canWrite, h.canWrite ? "Authorized separately. Used for log-only sensors and approved mitigations." : "Not granted. Monitoring stays read-only."],
     ["Firewall enabled on project", h.firewallEnabled, h.firewallEnabled ? "Vercel Firewall is active" : "Enable the firewall in Vercel to use custom rules"],
     ["Sensor coverage", (h.sensorRules?.length ?? 0) > 0, `${h.sensorRules?.length ?? 0} of 7 sensor families installed`],
+    ["Log Drain", h.drain?.status === "enabled" && h.drain.state !== "failing", !h.drain ? "Off. Log-only sensor matches are not visible (turn it on in Overview)" : h.drain.status !== "enabled" ? `Vercel paused it${h.drain.reason ? `: ${h.drain.reason.replaceAll("-", " ")}` : ""}` : `Streaming · ${h.drain.delivered24h} deliveries, ${h.drain.failed24h} failed in 24h`],
     ["Telemetry flowing", h.consecutiveErrors === 0, h.lastError ? `Last error: ${h.lastError}` : `Last success ${ago(h.lastSuccess, c.now)}`],
     ["Pagination complete", !h.truncated, h.truncated ? "A poll hit the page cap; the interval is shortening to catch up" : "Every page of the last poll was read"],
     ["Rule capacity", h.rulesUsed < h.ruleLimit, `${h.rulesUsed} of ${h.ruleLimit} custom rules used`],
