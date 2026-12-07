@@ -192,6 +192,7 @@ export function Evidence({ id }: { id: string }) {
   const allowed = outcomes.filter(([o]) => !["denied", "challenged", "rate_limited"].includes(o)).reduce((a, [, v]) => a + v, 0);
   const matched = mitigated + allowed;
   const mits = c.mitigations.filter((m) => m.incidentId === inc.id || m.source === inc.source);
+  const live = mits.find((m) => m.source === inc.source && (m.status === "applied" || m.status === "approved"));
   const classes = new Set(inc.signals.map((signal) => signal.class));
   const signals = [...inc.signals].sort((a, b) => b.weight - a.weight);
   const families = Object.entries(inc.families).sort((a, b) => b[1] - a[1]);
@@ -206,7 +207,9 @@ export function Evidence({ id }: { id: string }) {
         actions={
           <>
             <LabelControl inc={inc} />
-            {!inc.crawler && !c.mitigations.some((m) => m.source === inc.source && (m.status === "applied" || m.status === "approved")) && (
+            {live ? (
+              <ConfirmButton variant="secondary" label="Unblock" confirmLabel={`Unblock ${inc.source}`} onConfirm={() => c.actions.rollback(live.id)} />
+            ) : !inc.crawler && (
               <ConfirmButton label="Block for 1h" confirmLabel={`Block ${inc.source}`} onConfirm={() => c.actions.block(inc.id)} />
             )}
             <ButtonLink href={`${c.base}/replay/${inc.id}`} variant="primary"><Play className="size-3.5" /> Attack Replay</ButtonLink>

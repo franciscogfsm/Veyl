@@ -63,6 +63,9 @@ type project struct {
 // DriftCheckEvery bounds how often an unchanged desired state is re-verified remotely.
 const DriftCheckEvery = 10 * time.Minute
 
+// PersonOverride is how long a person's unblock or reject keeps the engine from re-blocking that source.
+const PersonOverride = 24 * time.Hour
+
 type Manager struct {
 	mu        sync.Mutex
 	projects  map[string]*project
@@ -237,6 +240,15 @@ func (m *Manager) propose(ctx context.Context, p *project, inc model.Incident, a
 		}
 	}
 	now := m.Now()
+	if actor == "engine" { // a person's unblock or reject stands: the engine does not re-block that source for a day
+		for _, x := range m.mits {
+			if x.ProjectID == inc.ProjectID && x.Source == inc.Source && now.Sub(x.CreatedAt) < PersonOverride &&
+				(x.Status == model.MitRolledBack || x.Status == model.MitRejected) {
+				m.mu.Unlock()
+				return nil, nil
+			}
+		}
+	}
 	mit := &model.Mitigation{
 		ID: "mit_" + randID(), TenantID: inc.TenantID, ProjectID: inc.ProjectID, IncidentID: inc.ID, Source: inc.Source,
 		Action: "deny", Mechanism: "ip_list_rule", Status: model.MitProposed, Reason: reason,

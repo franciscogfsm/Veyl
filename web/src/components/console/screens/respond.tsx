@@ -114,7 +114,7 @@ export function Mitigations() {
                     <span className="font-mono">{m.source}</span>
                     <span className="text-fg-3">until {dateTime(m.expiresAt)}</span>
                     <span className="text-fg-3">by {m.actor}</span>
-                    <Button size="sm" className="ml-auto" onClick={() => c.actions.rollback(m.id)}>Roll back</Button>
+                    <Button size="sm" className="ml-auto" onClick={() => c.actions.rollback(m.id)}>Unblock</Button>
                   </li>
                 ))}
               </ul>

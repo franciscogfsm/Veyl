@@ -444,3 +444,27 @@ func TestSensorsSkipPlanGatedRules(t *testing.T) {
 		t.Fatal("a plan that refuses every sensor must report it")
 	}
 }
+
+// Unblocking an automatic block sticks: the engine does not re-block the same source on the next cycle.
+func TestUnblockSticks(t *testing.T) {
+	ctx := context.Background()
+	m, _, now := setup(t, model.ModeEnforce, true)
+	mit, _ := m.Consider(ctx, inc("203.0.113.9"))
+	if got, _ := m.Get(mit.ID); got.Status != model.MitApplied {
+		t.Fatalf("enforce must apply, got %s", got.Status)
+	}
+	if err := m.Rollback(ctx, mit.ID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := m.Consider(ctx, inc("203.0.113.9")); again != nil {
+		t.Fatal("engine re-blocked a source a person unblocked")
+	}
+	if man, err := m.Block(ctx, inc("203.0.113.9"), "alice"); err != nil || man == nil {
+		t.Fatalf("a person can still block it again: %v", err)
+	}
+	*now = now.Add(25 * time.Hour)
+	m.Reconcile(ctx)
+	if again, _ := m.Consider(ctx, inc("203.0.113.10")); again == nil {
+		t.Fatal("other sources still blocked automatically")
+	}
+}
