@@ -20,6 +20,7 @@ const D = {
   Copy: ["M8.5 8.5 H20 V20 H8.5 Z", "M15.5 8.5 V4 H4 V15.5 H8.5"],
   CreditCard: ["M2.5 5.5 H21.5 V18.5 H2.5 Z", "M2.5 10 H21.5", "M6 14.5 H10"],
   Crosshair: ["M12 7 L17 12 L12 17 L7 12 Z", "M12 2.5 V6", "M12 18 V21.5", "M2.5 12 H6", "M18 12 H21.5", "M12 12 V12.1"],
+  Dashboard: ["M3 4 H18 L21 7 V20 H3 Z", "M3 9 H21", "M7 16 L10.5 12.5 L13.5 15 L17 12"],
   Download: ["M12 3.5 V15", "M7 10.5 L12 15.5 L17 10.5", "M4 20.5 H20"],
   Eye: ["M2 12 L8 6 H16 L22 12 L16 18 H8 Z", "M12 9 L15 12 L12 15 L9 12 Z"],
   FileClock: ["M10.5 21.5 H4.5 V2.5 H14 L19 7.5 V10", "M14 2.5 V7.5 H19", "M13 17 A4 4 0 1 0 21 17 A4 4 0 1 0 13 17 Z", "M17 15 V17 L18.5 18.5"],
@@ -36,6 +37,7 @@ const D = {
   LogIn: ["M14 3.5 H20 V20.5 H14", "M3 12 H14", "M10 8 L14 12 L10 16"],
   Menu: ["M3.5 6 H20.5", "M3.5 12 H20.5", "M3.5 18 H20.5"],
   Moon: ["M20 14.5 A8.5 8.5 0 1 1 9.5 4 A6.5 6.5 0 0 0 20 14.5 Z"],
+  PanelLeft: ["M5 4 H19 A2 2 0 0 1 21 6 V18 A2 2 0 0 1 19 20 H5 A2 2 0 0 1 3 18 V6 A2 2 0 0 1 5 4 Z", "M9 4 V20"],
   OctagonX: ["M8.25 3 H15.75 L21 8.25 V15.75 L15.75 21 H8.25 L3 15.75 V8.25 Z", "M9 9 L15 15", "M15 9 L9 15"],
   Pause: ["FM6 5 H10 V19 H6 Z", "FM14 5 H18 V19 H14 Z"],
   Play: ["FM7 4.5 L19.5 12 L7 19.5 Z"],
@@ -86,6 +88,7 @@ export const Container = make("Container");
 export const Copy = make("Copy");
 export const CreditCard = make("CreditCard");
 export const Crosshair = make("Crosshair");
+export const Dashboard = make("Dashboard");
 export const Download = make("Download");
 export const Eye = make("Eye");
 export const FileClock = make("FileClock");
@@ -101,6 +104,7 @@ export const Link2 = make("Link2");
 export const Lock = make("Lock");
 export const LogIn = make("LogIn");
 export const Menu = make("Menu");
+export const PanelLeft = make("PanelLeft");
 export const Moon = make("Moon");
 export const OctagonX = make("OctagonX");
 export const Pause = make("Pause");

@@ -4,3 +4,4 @@
 node_modules
 .next
 web/next-env.d.ts
+engine/tools/compare/rules

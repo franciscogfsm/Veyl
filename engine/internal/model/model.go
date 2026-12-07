@@ -55,6 +55,9 @@ type Observation struct {
 	Status    int    `json:"status,omitempty"`
 	UserAgent string `json:"userAgent,omitempty"`
 	JA4       string `json:"ja4,omitempty"`
+	Tool      string `json:"tool,omitempty"`    // client software named by its agent or payload grammar (sensor.Tool)
+	Payload   string `json:"payload,omitempty"` // attack class of a payload in the path or query (sensor.Payload)
+	Sig       string `json:"sig,omitempty"`     // signature that matched, e.g. "CVE-2021-3129 Laravel Ignition RCE" (package sigs)
 }
 
 // RequestSample is a firewall-tagged request seen through a Log Drain.
@@ -66,8 +69,22 @@ type RequestSample struct {
 	UserAgent string    `json:"userAgent,omitempty"`
 	JA4       string    `json:"ja4,omitempty"`
 	Family    string    `json:"family,omitempty"`
+	Tool      string    `json:"tool,omitempty"`
+	Payload   string    `json:"payload,omitempty"`
+	Sig       string    `json:"sig,omitempty"`
 	Outcome   Outcome   `json:"outcome"`
 	Count     int64     `json:"count"`
+}
+
+// Attribution is the known attacker profile an incident's requests resemble. A label for the
+// analyst: it never changes confidence or a mitigation.
+type Attribution struct {
+	Class     string   `json:"class"`               // ai_agent, template_scanner, dir_bruteforce, ...
+	Name      string   `json:"name"`                // e.g. "AI pentest agent"
+	Resembles string   `json:"resembles,omitempty"` // closest known tool or playbook
+	Match     int      `json:"match"`               // % of the profile's weighted traits observed
+	Traits    []string `json:"traits"`              // the traits that matched
+	RunnerUp  string   `json:"runnerUp,omitempty"`  // next profile and its match, when close
 }
 
 // Confidence is a coarse, conservative classification of a detection.
@@ -177,6 +194,7 @@ type Incident struct {
 	Coverage     Coverage          `json:"coverage"`
 	Timeline     []TimelineEntry   `json:"timeline"`
 	Requests     []RequestSample   `json:"requests,omitempty"` // newest last; Log Drain only
+	Actor        *Attribution      `json:"actor,omitempty"`    // medium+ only
 	Label        Label             `json:"label,omitempty"`
 	Shadow       *ShadowDecision   `json:"shadow,omitempty"`
 	Status       string            `json:"status"` // open | closed

@@ -47,8 +47,21 @@ export interface RequestSample {
   userAgent?: string;
   ja4?: string;
   family?: string;
+  tool?: string; // client software named by its user agent or payload grammar
+  payload?: string; // attack class of a payload in the query (the payload itself is never stored)
+  sig?: string; // the signature that matched, e.g. "CVE-2021-3129 Laravel Ignition RCE"
   outcome: Outcome;
   count: number;
+}
+
+/** The known attacker profile an incident's requests resemble. A label only: it never affects blocking. */
+export interface Attribution {
+  class: string;
+  name: string;
+  resembles?: string;
+  match: number; // % of the profile's weighted traits observed
+  traits: string[];
+  runnerUp?: string;
 }
 
 export interface Signal {
@@ -105,6 +118,7 @@ export interface Incident {
   coverage: { sensorsInstalled: boolean; families: string[] | null; missing: string[] | null; note: string };
   timeline?: TimelineEntry[];
   requests?: RequestSample[];
+  actor?: Attribution; // medium confidence and above
   label?: Label;
   shadow?: ShadowDecision;
   status: "open" | "closed";

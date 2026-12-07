@@ -79,7 +79,7 @@ export function TrafficPanel() {
                 { key: "f", label: "Flagged", color: "var(--data-veyl)", values: slots.map((s) => s.m?.flagged ?? 0) },
                 { key: "b", label: "Blocked", color: "var(--data-vercel)", values: slots.map((s) => s.m?.blocked ?? 0) },
               ]}
-              height={150}
+              height="clamp(210px, 34svh, 390px)"
             />
           ) : (
             <p className="py-6 text-center text-[13px] text-fg-3">Waiting for the first request. Vercel delivers within seconds of a visit.</p>

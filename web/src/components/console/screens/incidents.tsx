@@ -1,17 +1,17 @@
 "use client";
 
+import { IncidentStory } from "@/components/console/assistant";
 import { RequestsPanel } from "@/components/console/requests";
-import { ArrowLeft, ChevronDown, Flame, Play, Search } from "@/components/brand/icons";
-import { AnimatePresence, motion } from "motion/react";
+import { ArrowLeft, Flame, Play, Search } from "@/components/brand/icons";
 import Link from "next/link";
 import { go } from "@/components/console/shell";
-import { useEffect, useEffectEvent, useMemo, useState } from "react";
-import { Bar, ConfidenceDial, Constellation } from "@/components/charts/charts";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
+import { Bar, Constellation } from "@/components/charts/charts";
 import { ConfBadge, DeltaBadge, Loading, PageHeader } from "@/components/console/common";
-import { Badge, ButtonLink, Empty, Glass, Kbd, Panel, Segmented, cx } from "@/components/ui/primitives";
+import { Badge, ButtonLink, Empty, Kbd, Segmented, cx } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
-import { ago, dateTime, fam, kindLabel, n, outcomeLabel } from "@/lib/format";
-import type { Incident, Label, Outcome } from "@/lib/types";
+import { ago, dateTime, fam, n, outcomeLabel } from "@/lib/format";
+import type { Incident, Label, Outcome, Signal } from "@/lib/types";
 
 type ConfFilter = "all" | "high" | "medium" | "low";
 type DeltaFilter = "all" | "missed" | "vercel";
@@ -22,6 +22,7 @@ export function Incidents() {
   const [delta, setDelta] = useState<DeltaFilter>("all");
   const [q, setQ] = useState("");
   const [cursor, setCursor] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
   const rows = useMemo(
     () =>
       c.incidents.filter(
@@ -32,12 +33,19 @@ export function Incidents() {
       ),
     [c.incidents, conf, delta, q],
   );
-  const reset = <T,>(set: (v: T) => void) => (v: T) => { set(v); setCursor(0); };
+  const reset = <T,>(set: (v: T) => void) => (v: T) => {
+    set(v);
+    setCursor(0);
+    if (listRef.current) listRef.current.scrollTop = 0;
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.closest?.("input")) return;
-      if (e.key === "j") setCursor((x) => Math.min(rows.length - 1, x + 1));
-      if (e.key === "k") setCursor((x) => Math.max(0, x - 1));
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest?.("input, textarea, a, button, [contenteditable]")) return;
+      if ((e.key === "j" || e.key === "k") && rows.length > 0) {
+        const next = Math.max(0, Math.min(rows.length - 1, cursor + (e.key === "j" ? 1 : -1)));
+        setCursor(next);
+        listRef.current?.querySelector("tbody")?.rows[next]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
       if (e.key === "Enter" && rows[cursor]) go(`${c.base}/incidents/${rows[cursor].id}`);
     };
     window.addEventListener("keydown", onKey);
@@ -47,6 +55,7 @@ export function Incidents() {
   if (!c.ready) return <Loading />;
   return (
     <>
+      <div className="shrink-0 pt-3">
       <PageHeader
         title="Incidents"
         description="One incident per source and activity period. Each one is scored from independent evidence and attributed against your firewall's actual outcomes."
@@ -60,13 +69,13 @@ export function Incidents() {
           <input value={q} onChange={(e) => reset(setQ)(e.target.value)} placeholder="Filter by IP or family" className="w-44 bg-transparent text-[12.5px] outline-none placeholder:text-fg-3" aria-label="Filter incidents" />
         </label>
       </div>
-      <Glass className="overflow-hidden">
+      </div>
+      <div ref={listRef} role="region" aria-label="Incident list" tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain border-t border-line scroll-pt-10">
         {rows.length === 0 ? (
           <Empty icon={<Flame className="size-5" />} title="No incidents match" body="Adjust the filters. Veyl opens an incident only when a source's evidence crosses the low-confidence threshold." />
         ) : (
-          <div className="overflow-x-auto">
             <table className="w-full min-w-[820px] text-[13px]">
-              <thead>
+              <thead className="sticky top-0 z-10 bg-[var(--workspace-surface)] shadow-[0_1px_var(--line)]">
                 <tr className="text-left text-[11px] tracking-[0.08em] text-fg-3 uppercase">
                   <th className="px-5 py-3 font-medium">Confidence</th>
                   <th className="px-3 py-3 font-medium">Source</th>
@@ -85,6 +94,7 @@ export function Incidents() {
                       {i.campaignId && <Badge tone="outline" className="ml-2">campaign</Badge>}
                       {i.crawler && <Badge tone="muted" className="ml-2">verified {i.crawler}</Badge>}
                       {i.signals?.some((s) => s.id === "trap") && <Badge tone="high" className="ml-2">took the bait</Badge>}
+                      {i.actor && <Badge tone="outline" className="ml-2 font-sans">{i.actor.name} · {i.actor.match}%</Badge>}
                     </td>
                     <td className="max-w-[360px] px-3 py-3">
                       <p className="truncate text-fg-2">{i.summary}</p>
@@ -99,9 +109,8 @@ export function Incidents() {
                 ))}
               </tbody>
             </table>
-          </div>
         )}
-      </Glass>
+      </div>
     </>
   );
 }
@@ -126,22 +135,56 @@ export function useIncident(id: string) {
   return { inc, missing };
 }
 
-const classLabel: Record<string, string> = { content: "What was probed", breadth: "Breadth", volume: "Volume", tooling: "Tooling", behaviour: "Behaviour vs firewall", correlation: "Correlation" };
+const classLabel: Record<string, string> = { content: "Probe", breadth: "Breadth", volume: "Volume", tooling: "Tooling", behaviour: "Behaviour", correlation: "Correlation" };
+
+function IncidentDetails({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details className="min-w-0 border-t border-line">
+      <summary className="cursor-pointer py-2 text-[13px] font-medium marker:text-fg-3">{title}</summary>
+      <div className="pb-2 text-[12.5px] text-fg-2">{children}</div>
+    </details>
+  );
+}
+
+function EvidenceRows({ signals }: { signals: Signal[] }) {
+  return (
+    <ul className="divide-y divide-line">
+      {signals.map((signal) => (
+        <li key={signal.id}>
+          <details>
+            <summary className="cursor-pointer py-1.5 text-[13px] marker:text-fg-3">
+              <span className="inline-block w-20 text-[12px] text-fg-3">{classLabel[signal.class] ?? signal.class}</span>
+              {signal.observed}
+              <span className="ml-2 whitespace-nowrap text-[12px] text-fg-3">+{Math.round(signal.weight)}</span>
+            </summary>
+            <dl className="grid gap-2 pb-2 pl-4 text-[12.5px] text-fg-2 sm:grid-cols-2">
+              <div><dt className="font-medium">Why it matters</dt><dd>{signal.why}</dd></div>
+              <div><dt className="font-medium">Uncertainty</dt><dd>{signal.uncertainty}</dd></div>
+            </dl>
+          </details>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function Evidence({ id }: { id: string }) {
   const c = useConsole();
   const { inc, missing } = useIncident(id);
-  const [open, setOpen] = useState<string | null>(null);
   if (missing) return <Empty icon={<Flame className="size-5" />} title="Incident not found" body="It may have been closed and expired from retention." action={<ButtonLink href={c.base + "/incidents"}>Back to incidents</ButtonLink>} />;
   if (!inc) return <Loading />;
   const outcomes = Object.entries(inc.outcomes) as [Outcome, number][];
   const mitigated = outcomes.filter(([o]) => ["denied", "challenged", "rate_limited"].includes(o)).reduce((a, [, v]) => a + v, 0);
   const allowed = outcomes.filter(([o]) => !["denied", "challenged", "rate_limited"].includes(o)).reduce((a, [, v]) => a + v, 0);
+  const matched = mitigated + allowed;
   const mits = c.mitigations.filter((m) => m.incidentId === inc.id || m.source === inc.source);
-  const classes = [...new Set(inc.signals.map((s) => s.class))];
+  const classes = new Set(inc.signals.map((signal) => signal.class));
+  const signals = [...inc.signals].sort((a, b) => b.weight - a.weight);
+  const families = Object.entries(inc.families).sort((a, b) => b[1] - a[1]);
+  const actor = inc.actor;
   return (
     <>
-      <Link href={c.base + "/incidents"} className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-fg-3 hover:text-fg"><ArrowLeft className="size-3.5" /> Incidents</Link>
+      <Link href={c.base + "/incidents"} className="mb-2 inline-flex items-center gap-1.5 text-[12.5px] text-fg-3 hover:text-fg"><ArrowLeft className="size-3.5" /> Incidents</Link>
       <PageHeader
         eyebrow={<div className="flex flex-wrap gap-2"><ConfBadge c={inc.confidence} /><DeltaBadge d={inc.delta} />{inc.campaignId && <Badge tone="outline">Campaign {inc.campaignId.slice(4, 10)}</Badge>}{inc.crawler && <Badge tone="muted">Verified crawler · {inc.crawler}</Badge>}<Badge tone="muted">{inc.status}</Badge></div>}
         title={inc.source}
@@ -153,91 +196,106 @@ export function Evidence({ id }: { id: string }) {
           </>
         }
       />
-      <div className="grid gap-4 xl:grid-cols-[320px_1fr]">
-        <div className="grid content-start gap-4 sm:grid-cols-2 xl:grid-cols-1">
-          <Glass className="flex flex-col items-center p-5">
-            <ConfidenceDial score={inc.score} label={inc.confidence === "none" ? "below threshold" : `${inc.confidence} confidence`} />
-            <p className="mt-2 text-center text-[12px] leading-relaxed text-fg-3">{inc.signals.length} signals across {classes.length} independent classes. High confidence needs ≥ 60, three classes, and content or behaviour evidence.</p>
-          </Glass>
-          <Glass className={cx("p-5 sm:row-span-2 xl:row-span-1", inc.recommendMitigation && "ring-1 ring-ember/25")}>
-            <p className="text-[12px] text-fg-3">Recommendation</p>
-            <p className="mt-1 text-[14px] font-medium">{inc.recommendMitigation ? "Mitigate this source" : "No mitigation"}</p>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-fg-2">{inc.recommendWhy}</p>
-            {inc.shadow && (
-              <div className="mt-4 rounded-xl bg-accent-soft p-3.5 text-[12.5px]">
-                <p className="font-medium">Shadow decision · nothing enforced</p>
-                <p className="mt-1 text-fg-2">Would {inc.shadow.action} {inc.shadow.scope} for {inc.shadow.ttl}, from {dateTime(inc.shadow.decidedAt)}.</p>
-                <p className="mt-1 text-fg-3">≥ {n(inc.shadow.allowedAfter)} sensor-matched requests were allowed after this point. Lower bound: unmatched requests are invisible.</p>
-              </div>
-            )}
-          </Glass>
-          <Glass className="flex flex-col items-center p-4">
-            <Constellation counts={inc.families} label={inc.source} size={250} />
-          </Glass>
-        </div>
-        <div className="space-y-4">
-          <Panel title="Evidence" sub="Each signal states what was observed, why it matters, and what remains uncertain">
-            <ul className="-mx-1 space-y-1.5">
-              {inc.signals.map((s) => (
-                <li key={s.id} className="rounded-xl ring-1 ring-line">
-                  <button className="flex w-full items-center gap-3 px-3.5 py-3 text-left" onClick={() => setOpen(open === s.id ? null : s.id)} aria-expanded={open === s.id}>
-                    <span className="w-20 shrink-0 text-[11px] text-fg-3">{classLabel[s.class] ?? s.class}</span>
-                    <span className="min-w-0 flex-1 text-[13px] text-fg">{s.observed}</span>
-                    <span className="tabular w-10 text-right text-[12px] text-fg-3">+{Math.round(s.weight)}</span>
-                    <ChevronDown className={cx("size-3.5 text-fg-3 transition-transform", open === s.id && "rotate-180")} />
-                  </button>
-                  <AnimatePresence initial={false}>
-                    {open === s.id && (
-                      <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ type: "spring", stiffness: 400, damping: 40 }} className="overflow-hidden">
-                        <div className="grid gap-3 px-3.5 pb-3.5 text-[12.5px] leading-relaxed sm:grid-cols-2 sm:pl-[104px]">
-                          <div><p className="text-fg-3">Why it is suspicious</p><p className="mt-0.5 text-fg-2">{s.why}</p></div>
-                          <div><p className="text-fg-3">Uncertainty</p><p className="mt-0.5 text-fg-2">{s.uncertainty}</p></div>
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </li>
-              ))}
-            </ul>
-          </Panel>
-          <RequestsPanel requests={inc.requests} />
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Panel title="Native firewall outcome" sub="What Vercel actually did with this source's matched requests">
-              <div className="mb-4 flex gap-6">
-                <div><p className="text-[12px] text-fg-3">Mitigated</p><p className="text-[22px] font-semibold tabular text-vercel">{n(mitigated)}</p></div>
-                <div><p className="text-[12px] text-fg-3">Allowed</p><p className="text-[22px] font-semibold tabular text-veyl">{n(allowed)}</p></div>
-              </div>
-              <ul className="space-y-1.5 text-[12.5px]">
-                {outcomes.map(([o, v]) => <li key={o} className="flex justify-between"><span className="text-fg-2">{outcomeLabel[o]}</span><span className="tabular">{n(v)}</span></li>)}
-              </ul>
-            </Panel>
-            <Panel title="Coverage & uncertainty" sub={inc.coverage.note}>
-              <ul className="space-y-2 text-[12.5px] leading-relaxed text-fg-2">
-                {inc.uncertainty.map((u) => <li key={u} className="flex gap-2"><span className="mt-2 size-1 shrink-0 rounded-full bg-fg-3" />{u}</li>)}
-              </ul>
-            </Panel>
+      <IncidentStory key={inc.id} inc={inc} />
+      <div className="grid gap-x-6 gap-y-3 border-y border-line py-3 sm:grid-cols-2 xl:grid-cols-4">
+        <section>
+          <h2 className="text-[12px] text-fg-3">Detection score</h2>
+          <p className="text-[16px] font-semibold tabular-nums">{Math.round(inc.score)}<span className="text-[12px] font-normal text-fg-3"> / 100</span></p>
+          <div className="my-1.5 max-w-32" aria-hidden="true">
+            <Bar value={inc.score} max={100} color={inc.confidence === "high" ? "var(--data-high)" : "var(--data-veyl)"} />
           </div>
-          <Panel title="Families matched" sub="Request counts per log-only sensor, within the evidence window">
-            <ul className="space-y-2.5">
-              {Object.entries(inc.families).sort((a, b) => b[1] - a[1]).map(([f, v]) => (
-                <li key={f} className="grid grid-cols-[110px_1fr_40px] items-center gap-3 sm:grid-cols-[150px_1fr_48px] text-[12.5px]">
-                  <span className="text-fg-2">{fam(f)}</span>
-                  <Bar value={v} max={Math.max(...Object.values(inc.families))} color={f === "secrets" || f === "traversal_injection" ? "var(--data-high)" : "var(--data-veyl)"} />
-                  <span className="tabular text-right text-fg-3">{n(v)}</span>
-                </li>
-              ))}
-            </ul>
-          </Panel>
-          {mits.length > 0 && (
-            <Panel title="Mitigations" sub="Confirmed changes to the provider firewall">
-              <ul className="space-y-2 text-[12.5px]">
-                {mits.map((m) => <li key={m.id} className="flex flex-wrap items-center gap-3"><Badge tone={m.status === "applied" ? "high" : "muted"}>{m.status}</Badge><span className="text-fg-2">{m.mechanism.replaceAll("_", " ")}</span><span className="text-fg-3">until {dateTime(m.expiresAt)}</span><span className="text-fg-3">by {m.actor}</span></li>)}
-              </ul>
-            </Panel>
-          )}
-          <p className="text-[11.5px] text-fg-3">First seen {dateTime(inc.firstSeen)} · last seen {dateTime(inc.lastSeen)} · {kindLabel.sensor} and provider aggregates only · ID <span className="font-mono">{inc.id}</span></p>
-        </div>
+          <p className="text-[12px] text-fg-2">{signals.length} signals across {classes.size} classes</p>
+        </section>
+        <section>
+          <h2 className="text-[12px] text-fg-3">Tool or behaviour match</h2>
+          {actor ? (
+            <>
+              <p className="text-[15px] font-semibold">{actor.name} <span className="text-[12px] font-normal text-fg-2">{actor.match}% match</span></p>
+              {actor.resembles && <p className="text-[12px] text-fg-2">Resembles {actor.resembles}</p>}
+              {actor.traits.length > 0 && (
+                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px] text-fg-2">
+                  {actor.traits.map((trait) => <li key={trait}>{trait}</li>)}
+                </ul>
+              )}
+              {actor.runnerUp && <p className="mt-1 text-[12px] text-fg-2">Other match: {actor.runnerUp}</p>}
+              <p className="mt-1 text-[12px] text-fg-3">Inferred from behaviour. It has no effect on confidence or blocking.</p>
+            </>
+          ) : <p className="text-[13px] text-fg-2">No attribution available</p>}
+        </section>
+        <section>
+          <h2 className="text-[12px] text-fg-3">Firewall outcome</h2>
+          <p className="flex min-h-6 flex-wrap items-center gap-x-3 text-[13px]">
+            <span className="inline-flex items-center gap-1"><span className="size-1.5 rounded-full bg-vercel" aria-hidden="true" /><b className="tabular-nums">{n(mitigated)}</b> mitigated</span>
+            <span className="inline-flex items-center gap-1"><span className="size-1.5 rounded-full bg-veyl" aria-hidden="true" /><b className="tabular-nums">{n(allowed)}</b> allowed</span>
+          </p>
+          <div className="my-1.5 flex h-1.5 max-w-48 overflow-hidden rounded-full bg-line" aria-hidden="true">
+            {matched > 0 && (
+              <>
+                <span className="shrink-0 bg-vercel" style={{ width: `${(mitigated / matched) * 100}%` }} />
+                <span className="flex-1 bg-veyl" />
+              </>
+            )}
+          </div>
+          <p className="text-[12px] text-fg-3">Matched requests only</p>
+        </section>
+        <section>
+          <h2 className="text-[12px] text-fg-3">Recommendation</h2>
+          <p className="text-[14px] font-medium">{inc.recommendMitigation ? "Mitigate this source" : "No mitigation"}</p>
+          <p className="mt-1 text-[12px] text-fg-2">{inc.recommendWhy}</p>
+          {inc.shadow && <p className="mt-1 text-[12px] text-fg-3">Shadow only · Would {inc.shadow.action} for {inc.shadow.ttl} · ≥ {n(inc.shadow.allowedAfter)} matched requests allowed afterwards</p>}
+        </section>
       </div>
+      <div className={cx("mt-3 grid items-start gap-x-6 gap-y-3", families.length > 0 && "md:grid-cols-[270px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)]")}>
+        {families.length > 0 && (
+          <section aria-labelledby="incident-families">
+            <h2 id="incident-families" className="text-[14px] font-semibold">Sensor activity</h2>
+            <div className="flex justify-center [&>svg]:h-auto [&>svg]:max-w-full">
+              <Constellation counts={inc.families} label={inc.source} size={250} />
+            </div>
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[12px]">
+              {families.map(([family, count]) => (
+                <div key={family} className="flex justify-between gap-1">
+                  <dt className="text-fg-2">{fam(family)}</dt>
+                  <dd className="font-medium tabular-nums">{n(count)}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
+        <section className="min-w-0" aria-labelledby="incident-evidence">
+          <h2 id="incident-evidence" className="mb-1 flex items-baseline gap-2 text-[14px] font-semibold">
+            What happened <span className="text-[12px] font-normal text-fg-3">{signals.length} signals</span>
+          </h2>
+          {signals.length ? <EvidenceRows signals={signals} /> : <p className="text-[13px] text-fg-3">No signals recorded.</p>}
+        </section>
+      </div>
+      <div className="mt-2 grid items-start gap-x-6 md:grid-cols-2">
+        <IncidentDetails title="Firewall and mitigation details">
+          {inc.shadow && (
+            <p>Shadow decision at {dateTime(inc.shadow.decidedAt)} to {inc.shadow.action} {inc.shadow.scope} for {inc.shadow.ttl}.</p>
+          )}
+          <ul className="mt-2 space-y-1">
+            {outcomes.map(([outcome, count]) => <li key={outcome} className="flex justify-between gap-3"><span>{outcomeLabel[outcome]}</span><span className="tabular-nums">{n(count)}</span></li>)}
+          </ul>
+          {mits.length > 0 && (
+            <ul className="mt-2 space-y-1">
+              {mits.map((mitigation) => <li key={mitigation.id} className="flex flex-wrap items-center gap-x-2"><Badge tone={mitigation.status === "applied" ? "high" : "muted"}>{mitigation.status}</Badge><span>{mitigation.mechanism.replaceAll("_", " ")} · until {dateTime(mitigation.expiresAt)} · by {mitigation.actor}</span></li>)}
+            </ul>
+          )}
+        </IncidentDetails>
+        <IncidentDetails title="Coverage and uncertainty">
+          <p>{inc.coverage.note}</p>
+          <ul className="mt-1 list-disc space-y-1 pl-4">
+            {inc.uncertainty.map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        </IncidentDetails>
+      </div>
+      {!!inc.requests?.length && (
+        <IncidentDetails title={`Request samples (${inc.requests.length})`}>
+          <RequestsPanel requests={inc.requests} />
+        </IncidentDetails>
+      )}
+      <p className="mt-1 border-t border-line pt-2 text-[11.5px] text-fg-3">First seen {dateTime(inc.firstSeen)} · Last seen {dateTime(inc.lastSeen)} · <span className="font-mono">{inc.id}</span></p>
     </>
   );
 }

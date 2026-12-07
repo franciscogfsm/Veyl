@@ -19,7 +19,11 @@ const plain: Record<string, string> = {
   traversal_injection: "Tried to break out of the folder or inject code",
   exploit_payload: "Sent an attack payload in a parameter",
   scanner_tooling: "Used a known attack tool",
-  framework_probe: "Tried the Next.js middleware bypass",
+  framework_probe: "Probed framework internals (dev endpoints, middleware bypass)",
+  cve_exploit: "Fired a known exploit for a published vulnerability",
+  webshell: "Looked for a web shell left by an earlier break-in",
+  oob_callback: "Sent a payload that calls back to the attacker's server",
+  attack_marker: "Announced itself as an attack tool or AI pentest agent",
   not_found: "Asked for a page that doesn't exist",
   auth_failure: "Was refused access",
 };

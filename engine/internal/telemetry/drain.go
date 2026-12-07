@@ -9,6 +9,7 @@ import (
 
 	"github.com/franciscogfsm/Veyl/engine/internal/model"
 	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
+	"github.com/franciscogfsm/Veyl/engine/internal/sigs"
 )
 
 // DrainLog is one Vercel Log Drain entry. Only request metadata is decoded: the log message,
@@ -97,7 +98,8 @@ func (n *Normalizer) Drain(projectID, providerProjectID, trap string, logs []Dra
 		if acted { // the firewall answered, not the app: status-based families don't apply
 			appStatus = 0
 		}
-		family, local := sensor.Match(sensor.Request{RawPath: p.Path, UserAgent: ua, Status: appStatus}, trap)
+		hit := sigs.Match(sensor.Request{RawPath: p.Path, UserAgent: ua, Status: appStatus}, trap)
+		family, local := hit.Family, hit.Family != ""
 		req := l.RequestID
 		if req == "" {
 			req = l.ID
@@ -118,7 +120,8 @@ func (n *Normalizer) Drain(projectID, providerProjectID, trap string, logs []Dra
 		path = clip(path, 300)
 		o := model.Observation{ProjectID: projectID, Source: p.ClientIP, Host: p.Host, RuleID: p.WafRuleID, RuleName: idx[p.WafRuleID],
 			Outcome: outcome(p.WafAction), Count: 1, Start: at, End: at,
-			Method: clip(p.Method, 10), Path: path, Status: status, UserAgent: ua, JA4: clip(l.JA4, 100)}
+			Method: clip(p.Method, 10), Path: path, Status: status, UserAgent: ua, JA4: clip(l.JA4, 100),
+			Tool: sensor.Tool(sensor.Request{RawPath: p.Path, UserAgent: ua}), Payload: sensor.Payload(p.Path), Sig: hit.Name}
 		if local && !acted {
 			o.Kind, o.Family, o.Outcome = model.KindSensor, family, model.OutcomeLogged
 		} else {
@@ -133,12 +136,15 @@ func (n *Normalizer) Drain(projectID, providerProjectID, trap string, logs []Dra
 				o.Family = family // shown in the UI; detection counts family evidence from sensor-kind only
 			}
 		}
-		k := string(o.Kind) + "|" + o.Family + "|" + p.WafRuleID + "|" + p.ClientIP + "|" + p.Host + "|" + string(o.Outcome) + "|" + p.Method + "|" + path + "|" + strconv.Itoa(status)
+		k := string(o.Kind) + "|" + o.Family + "|" + p.WafRuleID + "|" + p.ClientIP + "|" + p.Host + "|" + string(o.Outcome) + "|" + p.Method + "|" + path + "|" + strconv.Itoa(status) + "|" + o.Payload
 		if i, ok := byKey[k]; ok {
 			x := &out[i]
 			x.Count++
 			x.Start, x.End = minTime(x.Start, at), maxTime(x.End, at)
 			x.UserAgent, x.JA4 = ua, o.JA4
+			if o.Tool != "" {
+				x.Tool = o.Tool
+			}
 			continue
 		}
 		byKey[k] = len(out)

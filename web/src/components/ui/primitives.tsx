@@ -20,9 +20,9 @@ export function Glass({ className, strong, children, ...rest }: ComponentProps<"
 
 export function Panel({ title, action, children, className, sub }: { title?: ReactNode; sub?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <Glass className={cx("flex min-w-0 flex-col", className)}>
+    <Glass data-panel="" className={cx("flex min-w-0 flex-col", className)}>
       {(title || action) && (
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 pt-4 pb-3 sm:px-5">
+        <div data-panel-header="" className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 pt-4 pb-3 sm:px-5">
           <div className="min-w-0">
             {title && <h2 className="text-[13px] font-medium tracking-[-0.01em] text-fg">{title}</h2>}
             {sub && <p className="mt-0.5 text-[12px] text-fg-3">{sub}</p>}
@@ -30,7 +30,7 @@ export function Panel({ title, action, children, className, sub }: { title?: Rea
           {action}
         </div>
       )}
-      <div className="min-w-0 flex-1 px-4 pb-4 sm:px-5 sm:pb-5">{children}</div>
+      <div data-panel-body="" className="min-w-0 flex-1 px-4 pb-4 sm:px-5 sm:pb-5">{children}</div>
     </Glass>
   );
 }
@@ -131,12 +131,12 @@ export function Num({ value, format = (n) => Math.round(n).toLocaleString("en-US
 
 export function Stat({ label, value, hint, tone, format }: { label: string; value: number; hint?: ReactNode; tone?: "veyl" | "vercel" | "high"; format?: (n: number) => string }) {
   return (
-    <div className="min-w-0">
+    <div data-stat="" className="min-w-0">
       <p className="text-[12px] text-fg-3">{label}</p>
-      <p className={cx("mt-1 text-[22px] font-semibold sm:text-[26px] tracking-[-0.03em]", tone === "veyl" && "text-veyl", tone === "vercel" && "text-vercel", tone === "high" && "text-ember", !tone && "text-fg")}>
+      <p data-stat-value="" className={cx("mt-1 text-[22px] font-semibold sm:text-[26px] tracking-[-0.03em]", tone === "veyl" && "text-veyl", tone === "vercel" && "text-vercel", tone === "high" && "text-ember", !tone && "text-fg")}>
         <Num value={value} format={format} />
       </p>
-      {hint && <p className="mt-1 text-[11.5px] leading-snug text-fg-3 sm:text-[12px]">{hint}</p>}
+      {hint && <p data-stat-hint="" className="mt-1 text-[11.5px] leading-snug text-fg-3 sm:text-[12px]">{hint}</p>}
     </div>
   );
 }

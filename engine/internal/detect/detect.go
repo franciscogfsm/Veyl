@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -52,6 +53,43 @@ type sourceState struct {
 	incident    *model.Incident
 	fp          string
 	samples     []model.RequestSample
+	loginFails  []time.Time // refused POSTs to login endpoints, newest last (credential stuffing)
+}
+
+// loginPath: endpoints that take a password. Token refresh and session polling are left out:
+// a broken client retries those in a loop without guessing anything.
+var loginPath = regexp.MustCompile(`(^|/)(login|log-in|signin|sign-in|sign_in|sessions|authenticate|wp-login\.php|xmlrpc\.php)(/|\.|$)|/callback/credentials$`)
+
+func medianGap(ts []time.Time) time.Duration {
+	if len(ts) < 2 {
+		return 0
+	}
+	g := make([]time.Duration, len(ts)-1)
+	for i := 1; i < len(ts); i++ {
+		g[i-1] = ts[i].Sub(ts[i-1])
+	}
+	slices.Sort(g)
+	return g[len(g)/2]
+}
+
+// cadenceCV is the coefficient of variation of the gaps between attempts: scripts keep a
+// steady rhythm (low CV), people sharing one office IP fail at random moments (CV near 1).
+func cadenceCV(ts []time.Time) float64 {
+	if len(ts) < 3 {
+		return 1
+	}
+	var sum, sq float64
+	for i := 1; i < len(ts); i++ {
+		g := ts[i].Sub(ts[i-1]).Seconds()
+		sum += g
+		sq += g * g
+	}
+	n := float64(len(ts) - 1)
+	mean := sum / n
+	if mean <= 0 {
+		return 0
+	}
+	return math.Sqrt(math.Max(0, sq/n-mean*mean)) / mean
 }
 
 // Request samples per source (Log Drain only), for the incident's request list and replay. The
@@ -66,7 +104,7 @@ const (
 func addSample(s *sourceState, r model.RequestSample) {
 	if n := len(s.samples); n > 0 { // the same request again (a scanner retrying): count it on the last row
 		l := &s.samples[n-1]
-		if l.Method == r.Method && l.Path == r.Path && l.Status == r.Status && l.Outcome == r.Outcome && l.Family == r.Family {
+		if l.Method == r.Method && l.Path == r.Path && l.Status == r.Status && l.Outcome == r.Outcome && l.Family == r.Family && l.Tool == r.Tool && l.Payload == r.Payload && l.Sig == r.Sig {
 			l.Count += r.Count
 			l.At = r.At
 			return
@@ -250,9 +288,17 @@ func (e *Engine) Process(tenant, projectID string, obs []model.Observation, now 
 			e.markCross(o.Source, projectID, o.End)
 		}
 		touched[o.Source] = s
+		if o.Method == "POST" && (o.Status == 401 || o.Status == 403) && loginPath.MatchString(strings.ToLower(o.Path)) {
+			for range min(o.Count, 50) {
+				s.loginFails = append(s.loginFails, o.End)
+			}
+			if len(s.loginFails) > 300 {
+				s.loginFails = s.loginFails[len(s.loginFails)-300:]
+			}
+		}
 		if o.Path != "" {
 			addSample(s, model.RequestSample{At: o.End, Method: o.Method, Path: o.Path, Status: o.Status,
-				UserAgent: o.UserAgent, JA4: o.JA4, Family: o.Family, Outcome: o.Outcome, Count: o.Count})
+				UserAgent: o.UserAgent, JA4: o.JA4, Family: o.Family, Tool: o.Tool, Payload: o.Payload, Sig: o.Sig, Outcome: o.Outcome, Count: o.Count})
 		}
 		if s.incident != nil {
 			appendTimeline(s.incident, model.TimelineEntry{
@@ -440,9 +486,13 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 				promRepeated++
 			}
 		}
+		observed := fmt.Sprintf("%d requests matched the %q sensor (%s).", fam[f], f, title)
+		if names := sigNames(s.samples, f, 3); names != "" {
+			observed = fmt.Sprintf("%d requests matched %s: %s.", fam[f], title, names)
+		}
 		sigs = append(sigs, model.Signal{
 			ID: "family:" + f, Class: "content", Weight: w,
-			Observed:    fmt.Sprintf("%d requests matched the %q sensor (%s).", fam[f], f, title),
+			Observed:    observed,
 			Why:         "These paths have no legitimate use on a typical Vercel deployment; clients that request them are usually looking for exposed files or software.",
 			Uncertainty: "A single match can be a misconfigured client or a link checker. Weighted lower below 2 hits.",
 		})
@@ -478,7 +528,8 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 	// Dense: at least one precise probe per 4 minutes. A crawler following spam links makes a few
 	// such requests spread over its whole crawl; tooling makes them in bursts.
 	dense := promHits > 0 && float64(promHits)*4 >= preciseSpan(s.events, since).Minutes()
-	if !loneLookalike && (promRepeated >= 2 && promHits >= 5 && (dense || promHits >= 8) || promMax >= 10 || fam["secrets"] >= 3) { // secret-file paths are the most precise family
+	if !loneLookalike && (promRepeated >= 2 && promHits >= 5 && (dense || promHits >= 8) || promMax >= 10 || fam["secrets"] >= 3 || // secret-file paths are the most precise family
+		fam["cve_exploit"]+fam["webshell"]+fam["oob_callback"]+fam["attack_marker"] >= 3) { // so are known exploits and attack-tool markers
 		sigs = append(sigs, model.Signal{
 			ID: "repetition", Class: "behaviour", Weight: math.Min(30, 10+float64(promHits)/2),
 			Observed:    fmt.Sprintf("%d requests for secret, backup or traversal paths; %d of those families were requested repeatedly.", promHits, promRepeated),
@@ -503,6 +554,24 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 			Observed:    fmt.Sprintf("Fetched the API description (%d spec, introspection or source-map requests), then %d refused and %d missing objects.", fam["recon_artifacts"], fam["auth_failure"], fam["not_found"]),
 			Why:         "Reading the API map and then walking object IDs that are refused or absent is enumeration. A broken integration fails the same call; it does not read the spec and spread across IDs.",
 			Uncertainty: "A developer exploring the API with an expired token can look similar. Allowlist them.",
+		})
+	}
+	var fails []time.Time
+	for _, t := range s.loginFails {
+		if t.After(since) {
+			fails = append(fails, t)
+		}
+	}
+	// 40+ refused logins at a steady machine rhythm, under 20 s apart. A client stuck on a changed
+	// password retries on a timer too, but every 30 s or more. Medium at most on its own (two
+	// classes): visible for review, never blocked automatically.
+	// A fast spray (ARTEX sprays about one login a second) is clear after 20: nobody mistypes that fast.
+	if cv, gap := cadenceCV(fails), medianGap(fails); len(fails) >= 40 && cv < 0.6 && gap <= 20*time.Second || len(fails) >= 20 && gap <= 2*time.Second {
+		sigs = append(sigs, model.Signal{
+			ID: "credential_stuffing", Class: "behaviour", Weight: 30,
+			Observed:    fmt.Sprintf("%d refused login attempts in %s at a steady rhythm (gap variation %.2f).", len(fails), e.cfg.Window, cv),
+			Why:         "Password guessing and credential stuffing scripts submit logins at a regular pace. People who mistype fail a few times, at irregular moments.",
+			Uncertainty: "A shared IP with many users failing at once, or a misconfigured client retrying a login, can look similar. Never blocked on this alone.",
 		})
 	}
 	if fam["auth_failure"] >= 100 && fam["admin_probe"] >= 3 {
@@ -534,12 +603,16 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 			Uncertainty: "Experimental: relies on response_code sensor conditions. Expired sessions and misconfigured integrations also fail authorization.",
 		})
 	}
-	if fam["scanner_tooling"] > 0 {
+	if n := fam["scanner_tooling"]; n > 0 {
+		w := 5.0
+		if n >= 10 { // a tool that names itself and keeps going is running a scan; nobody fakes an attack tool's name to get blocked
+			w += math.Min(10, float64(n)/2)
+		}
 		sigs = append(sigs, model.Signal{
-			ID: "tooling", Class: "tooling", Weight: 5,
-			Observed:    fmt.Sprintf("%d requests carried an offensive-scanner user agent.", fam["scanner_tooling"]),
+			ID: "tooling", Class: "tooling", Weight: w,
+			Observed:    fmt.Sprintf("%d requests carried an offensive-scanner user agent.", n),
 			Why:         "Self-identified scanning tools.",
-			Uncertainty: "User agents are trivially spoofed; autonomous agents rarely announce themselves. Weak signal by design.",
+			Uncertainty: "User agents are trivially spoofed, and autonomous agents rarely announce themselves. If you run scheduled scans of your own site, allowlist the scanner.",
 		})
 	}
 
@@ -719,7 +792,8 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 	// Crawl pattern: crawlers and link checkers reach probe-looking URLs by following stale
 	// or spam links. Behavioural evidence (reacting to blocks, password guessing) overrides.
 	// Payloads refused again and again override it from 5 payloads; 3-4 is a developer testing too.
-	if conf.Rank() > model.ConfMedium.Rank() && len(probe) > 0 && !hasAny(sigs, "adaptation", "persistence", "credential_attack", "accomplice", "api_enumeration", "trap") &&
+	// So does a scanner that names itself 10+ times: crawlers following links don't call themselves WPScan.
+	if conf.Rank() > model.ConfMedium.Rank() && len(probe) > 0 && fam["scanner_tooling"] < 10 && !hasAny(sigs, "adaptation", "persistence", "credential_attack", "accomplice", "api_enumeration", "trap") &&
 		!(hasSignal(sigs, "auth_bypass") && fam["exploit_payload"] >= 5) {
 		var hits, top int64
 		for _, f := range probe {
@@ -842,7 +916,24 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 		inc.Shadow.AllowedAfter = after
 	}
 	inc.Summary = summary(inc, probe)
+	inc.Actor = nil
+	if inc.Confidence.Rank() >= model.ConfMedium.Rank() {
+		inc.Actor = attribute(s.samples, fam, sigs)
+	}
 	return inc
+}
+
+// sigNames lists up to n distinct signature names seen for family, e.g. the CVEs a source tried.
+func sigNames(rs []model.RequestSample, family string, n int) string {
+	var out []string
+	for _, r := range rs {
+		if r.Family == family && r.Sig != "" && !slices.Contains(out, r.Sig) {
+			if out = append(out, r.Sig); len(out) == n {
+				break
+			}
+		}
+	}
+	return strings.Join(out, "; ")
 }
 
 func timelineHas(inc *model.Incident, id string) bool {
@@ -977,6 +1068,10 @@ func scoreOf(sigs []model.Signal) (float64, model.Confidence) {
 	case total >= 60 && classes["content"] && hasAny(sigs, "repetition", "auth_bypass", "trap"): // repeated precise probing, payloads refused again and again, or probing after taking the bait
 		return total, model.ConfHigh
 	case total >= 35 && hasSignal(sigs, "trap"):
+		return total, model.ConfMedium
+	// Exploit signatures nobody hits by accident (two hits or more reach 30): shown for review,
+	// never blocked on this path.
+	case total >= 30 && hasAny(sigs, "family:cve_exploit", "family:webshell", "family:oob_callback", "family:attack_marker"):
 		return total, model.ConfMedium
 	case total >= 35 && len(classes) >= 2:
 		return total, model.ConfMedium

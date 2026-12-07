@@ -2,6 +2,7 @@
 
 import { ArrowUpRight, Download, Play } from "@/components/brand/icons";
 import Link from "next/link";
+import { useState } from "react";
 import { AreaChart, DeltaFlow, Legend } from "@/components/charts/charts";
 import { ConfBadge, DeltaBadge, Loading, PageHeader, TextLink, activitySeries } from "@/components/console/common";
 import { ExposedAlert, exposedFrom } from "@/components/console/requests";
@@ -54,32 +55,32 @@ export function Overview() {
         title="Overview"
         description={c.kind === "demo" ? "A 130-minute synthetic scenario, processed by the real Veyl engine. Your firewall's outcomes and Veyl's detections, side by side." : <LiveStatus h={h} now={c.now} healthHref={c.base + "/health"} />}
         actions={<>
-          <Button onClick={() => exportReport(c)}><Download className="size-3.5" /> Export report</Button>
-          {replay && <ButtonLink href={`${c.base}/replay/${replay.id}`} variant="primary"><Play className="size-3.5" /> Replay latest attack</ButtonLink>}
+          <Button variant="ghost" onClick={() => exportReport(c)}><Download className="size-4" /> Export report</Button>
+          {replay && <ButtonLink href={`${c.base}/replay/${replay.id}`} variant="ghost"><Play className="size-4" /> Replay latest attack</ButtonLink>}
         </>}
       />
       {exposed.length > 0 && <div className="mb-4"><ExposedAlert items={exposed} /></div>}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <Glass className="px-4 py-3"><Stat label="Missed by your firewall" value={Math.max(0, d.additionalIncidents)} tone="veyl" hint="Allowed through, at least in part" /></Glass>
-        <Glass className="px-4 py-3"><Stat label="Mitigated by Vercel" value={d.firewall.systemMitigated + d.firewall.customerMitigated} tone="vercel" hint="Never counted as Veyl's" /></Glass>
-        <Glass className="px-4 py-3"><Stat label="Shadow decisions" value={d.shadowWouldMitigate} hint={`≥ ${n(d.shadowAllowedAfter)} requests allowed after`} /></Glass>
-        <Glass className="px-4 py-3"><Stat label="Open incidents" value={c.incidents.filter((i) => i.status === "open").length} hint={`${c.incidents.filter((i) => i.confidence === "high").length} high confidence`} /></Glass>
+      <div className="grid grid-cols-2 gap-x-5 gap-y-3 border-t border-line py-3 [--stat-value-size:22px] xl:grid-cols-4 xl:[--stat-value-size:24px] [&_[data-stat]>p:first-child]:text-[13px]">
+        <Stat label="Missed by firewall" value={Math.max(0, d.additionalIncidents)} tone="veyl" />
+        <Stat label="Vercel mitigations" value={d.firewall.systemMitigated + d.firewall.customerMitigated} />
+        <Stat label="Shadow decisions" value={d.shadowWouldMitigate} />
+        <Stat label="Open incidents" value={c.incidents.filter((i) => i.status === "open").length} />
       </div>
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-2 grid items-start gap-x-8 gap-y-4 lg:grid-cols-2 [&_[data-panel-header]_h2]:text-[15px] [&_[data-panel-header]_p]:text-[13px]">
         <Panel title="Protection Delta" sub="Suspicious sources, by what happened to them" action={<TextLink href={c.base + "/delta"}>Details</TextLink>}>
-          <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={200} />
+          <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={216} />
         </Panel>
         <Panel title="Incidents" sub="Deduplicated per source, explained, never auto-blocked in Shadow Mode" action={<TextLink href={c.base + "/incidents"}>All incidents</TextLink>}>
           {top.length === 0 && <p className="py-8 text-center text-[13px] leading-relaxed text-fg-3">No suspicious sources yet. When Veyl finds one, it appears here with the evidence and the reason.</p>}
-          <ul className="-mx-2 divide-y divide-line">
+          <ul className="divide-y divide-line">
             {top.map((i) => (
               <li key={i.id}>
-                <Link href={`${c.base}/incidents/${i.id}`} className="group flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-accent-soft">
+                <Link href={`${c.base}/incidents/${i.id}`} className="group flex items-center gap-2 px-2 py-2.5 hover:bg-accent-soft focus-visible:bg-accent-soft focus-visible:-outline-offset-2">
                   <ConfBadge c={i.confidence} />
-                  <span className="hidden w-28 shrink-0 font-mono text-[12px] text-fg-2 sm:block">{i.source}</span>
-                  <span className="min-w-0 flex-1 truncate text-[13px] text-fg-2">{i.summary}</span>
+                  <span className="hidden w-28 shrink-0 font-mono text-[13px] text-fg-2 sm:block">{i.source}</span>
+                  <span className="min-w-0 flex-1 truncate text-[14px] text-fg-2">{i.summary}</span>
                   <span className="hidden md:block"><DeltaBadge d={i.delta} /></span>
-                  <ArrowUpRight className="size-3.5 text-fg-3 opacity-0 transition-opacity group-hover:opacity-100" />
+                  <ArrowUpRight className="size-3.5 text-fg-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
                 </Link>
               </li>
             ))}
@@ -93,21 +94,65 @@ export function Overview() {
 /** Overview › Traffic: what is hitting the site right now. Log Drain traffic when it is on, firewall-matched activity always. */
 export function Traffic() {
   const c = useConsole();
+  const [minutes, setMinutes] = useState(90);
+  const [filter, setFilter] = useState("all");
+  const [scale, setScale] = useState<"linear" | "log">("linear");
   if (!c.ready) return <Loading />;
-  const s = activitySeries(c.snapshots, c.feed, c.now);
+  const { labels, mitigated, observed } = activitySeries(c.snapshots, c.feed, c.now, minutes);
+  const series = [
+    { key: "mitigated", label: "Firewall mitigations", color: "var(--data-vercel)", values: mitigated },
+    { key: "observed", label: "Observed by sensors", color: "var(--data-veyl)", values: observed },
+  ].filter((item) => filter === "all" || item.key === filter);
+  const samples = labels.map((_, i) => series.reduce((sum, item) => sum + item.values[i], 0));
+  const total = samples.reduce((sum, count) => sum + count, 0);
+  const peak = samples.reduce((max, count) => Math.max(max, count), 0);
+  const hasLiveTraffic = c.kind === "live" && (c.health?.drain?.status === "enabled" || c.traffic.length > 0);
+  const hasTelemetry = c.snapshots.length > 0 || c.feed.length > 0;
+  const selectClass = "min-h-8 cursor-pointer bg-transparent py-1 text-[13px] font-medium text-fg hover:underline underline-offset-4 [&_option]:bg-bg";
   return (
-    <>
-      <div className="grid gap-4">
-        <TrafficPanel />
-        <Panel title="Firewall activity" sub="Requests per minute that matched a firewall rule or a Veyl sensor" action={<Legend items={[{ label: "Mitigated by Vercel", color: "var(--data-vercel)" }, { label: "Observed by sensors", color: "var(--data-veyl)" }]} />}>
-          {s.labels.length > 1 ? (
-            <AreaChart labels={s.labels} series={[{ key: "m", label: "Mitigated", color: "var(--data-vercel)", values: s.mitigated }, { key: "o", label: "Observed", color: "var(--data-veyl)", values: s.observed }]} height={170} />
-          ) : (
-            <p className="py-10 text-center text-[13px] text-fg-3">Waiting for the first telemetry window. Vercel publishes it about a minute after the requests.</p>
-          )}
-        </Panel>
-      </div>
-    </>
+    <div className="grid gap-4">
+      <TrafficPanel />
+      <Panel title="Firewall activity" sub="Requests per minute · UTC" action={
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5">
+          <label className="inline-flex items-center gap-1.5 text-[12px] text-fg-3">
+            Range
+            <select className={selectClass} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+              {[15, 30, 60, 90].map((range) => <option key={range} value={range}>Last {range} min</option>)}
+            </select>
+          </label>
+          <label className="inline-flex items-center gap-1.5 text-[12px] text-fg-3">
+            Traffic
+            <select className={selectClass} value={filter} onChange={(e) => setFilter(e.target.value)}>
+              <option value="all">All activity</option>
+              <option value="mitigated">Mitigated</option>
+              <option value="observed">Sensor-observed</option>
+            </select>
+          </label>
+          <label className="inline-flex items-center gap-1.5 text-[12px] text-fg-3">
+            Scale
+            <select className={selectClass} value={scale} onChange={(e) => setScale(e.target.value === "log" ? "log" : "linear")}>
+              <option value="linear">Linear</option>
+              <option value="log">Logarithmic</option>
+            </select>
+          </label>
+        </div>
+      }>
+        {hasTelemetry && labels.length > 1 ? (
+          <>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1">
+              <dl className="flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-fg-3">
+                <div className="flex items-baseline gap-1.5"><dt>Total shown</dt><dd className="text-[15px] font-semibold tabular-nums text-fg">{n(total)}</dd></div>
+                <div className="flex items-baseline gap-1.5"><dt>Peak per minute</dt><dd className="text-[15px] font-semibold tabular-nums text-fg">{n(peak)}</dd></div>
+              </dl>
+              <Legend items={series} />
+            </div>
+            <AreaChart labels={labels} series={series} axis={scale} format={n} height={hasLiveTraffic ? "clamp(180px, 30svh, 320px)" : "clamp(240px, 46svh, 540px)"} />
+          </>
+        ) : (
+          <p className="py-10 text-center text-[13px] text-fg-3">Waiting for enough telemetry to chart this range.</p>
+        )}
+      </Panel>
+    </div>
   );
 }
 

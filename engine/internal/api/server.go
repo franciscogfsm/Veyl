@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/franciscogfsm/Veyl/engine/internal/ai"
 	"github.com/franciscogfsm/Veyl/engine/internal/audit"
 	"github.com/franciscogfsm/Veyl/engine/internal/crypto"
 	"github.com/franciscogfsm/Veyl/engine/internal/delta"
@@ -46,6 +47,7 @@ type Server struct {
 	PublicURL   string // https://<api domain>; Log Drains deliver here. Empty: the request's host
 	VercelAPI   string // override for sim mode
 	VercelHTTP  *http.Client
+	AI          *ai.Client // OpenRouter; nil uses the public endpoint
 	Log         *slog.Logger
 
 	memMu    sync.Mutex
@@ -123,6 +125,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/incidents", auth(s.listIncidents))
 	mux.HandleFunc("GET /api/v1/incidents/{id}", auth(s.getIncident))
 	mux.HandleFunc("POST /api/v1/incidents/{id}/label", auth(s.label))
+	mux.HandleFunc("POST /api/v1/incidents/{id}/explain", auth(s.explainIncident))
+	mux.HandleFunc("GET /api/v1/ai", auth(s.aiSettings))
+	mux.HandleFunc("PUT /api/v1/ai", auth(s.setAI))
+	mux.HandleFunc("DELETE /api/v1/ai", auth(s.deleteAI))
+	mux.HandleFunc("POST /api/v1/ai/ask", auth(s.askAI))
 	mux.HandleFunc("GET /api/v1/delta", auth(s.delta))
 	mux.HandleFunc("GET /api/v1/mitigations", auth(s.listMitigations))
 	mux.HandleFunc("POST /api/v1/mitigations/{id}/{action}", auth(s.mitigationAction))
@@ -652,6 +659,9 @@ func (s *Server) listConnections(w http.ResponseWriter, r *http.Request, p princ
 	}
 	out := []connectionView{}
 	for _, c := range cs {
+		if c.Provider == aiProvider {
+			continue
+		}
 		v := viewConn(c)
 		_, err := s.Keys.Open(c.Sealed, c.ID)
 		v.Usable = err == nil
@@ -771,7 +781,7 @@ func (s *Server) listProviderProjects(ctx context.Context, c store.Connection) (
 }
 
 func (s *Server) providerProjects(w http.ResponseWriter, r *http.Request, p principal) {
-	c, err := s.Store.GetConnection(p.tenant, r.PathValue("id"))
+	c, err := s.vercelConn(p.tenant, r.PathValue("id"))
 	if err != nil {
 		writeErr(w, 404, "connection not found")
 		return
@@ -785,7 +795,7 @@ func (s *Server) providerProjects(w http.ResponseWriter, r *http.Request, p prin
 }
 
 func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request, p principal) {
-	c, err := s.Store.GetConnection(p.tenant, r.PathValue("id"))
+	c, err := s.vercelConn(p.tenant, r.PathValue("id"))
 	if err != nil {
 		writeErr(w, 404, "connection not found")
 		return
@@ -832,7 +842,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request, p princip
 	if _, ok := sensor.PlanLimits[body.Plan]; !ok {
 		body.Plan = "pro"
 	}
-	rc, err := s.Store.GetConnection(p.tenant, body.ConnectionID)
+	rc, err := s.vercelConn(p.tenant, body.ConnectionID)
 	if err != nil {
 		writeErr(w, 404, "connection not found")
 		return
@@ -848,7 +858,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request, p princip
 	}
 	var write *vercel.Client
 	if body.WriteConnectionID != "" {
-		wc, err := s.Store.GetConnection(p.tenant, body.WriteConnectionID)
+		wc, err := s.vercelConn(p.tenant, body.WriteConnectionID)
 		if err != nil || wc.Access != "write" {
 			writeErr(w, 400, "write connection not found or not write-scoped")
 			return
@@ -903,7 +913,7 @@ func (s *Server) grantWrite(w http.ResponseWriter, r *http.Request, p principal)
 		writeErr(w, 400, "connectionId is required")
 		return
 	}
-	c, err := s.Store.GetConnection(p.tenant, body.ConnectionID)
+	c, err := s.vercelConn(p.tenant, body.ConnectionID)
 	if err != nil {
 		writeErr(w, 404, "connection not found")
 		return

@@ -1,22 +1,34 @@
 "use client";
 
-import { Check, Code2, OctagonX, ShieldCheck } from "@/components/brand/icons";
+import { Check, Code2, ShieldCheck } from "@/components/brand/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Loading, PageHeader, TrapCard } from "@/components/console/common";
-import { Badge, Button, Empty, Glass, Panel, cx } from "@/components/ui/primitives";
+import { Badge, Button, Glass, Panel, cx } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
 import { dateTime, fam } from "@/lib/format";
 import type { Mode } from "@/lib/types";
 
 const MODES: { id: Mode; title: string; body: string }[] = [
-  { id: "shadow", title: "Test (Shadow)", body: "Veyl only watches and records who it would block, so you can check it never picks a normal visitor. Nothing is blocked." },
-  { id: "approval", title: "Ask me first", body: "Veyl asks before each block. You approve or reject it with one click." },
-  { id: "enforce", title: "Automatic", body: "Veyl blocks attackers on its own: one IP at a time, for 1 hour, at high confidence only. Your allowlist and verified search crawlers are never blocked." },
+  { id: "shadow", title: "Test (Shadow)", body: "Preview who Veyl would block while all traffic continues as usual." },
+  { id: "approval", title: "Ask me first", body: "Review and approve or reject each proposed block." },
+  { id: "enforce", title: "Automatic", body: "Block high-confidence threats one IP at a time for 1 hour. Veyl spares allowlisted sources and verified search crawlers." },
 ];
 
-export function ConfirmButton({ label, confirmLabel, onConfirm, variant = "danger", icon }: { label: string; confirmLabel: string; onConfirm: () => void; variant?: "danger" | "secondary"; icon?: React.ReactNode }) {
+const textAction = "min-h-9 text-[13px] font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2";
+
+export function ConfirmButton({ label, confirmLabel, onConfirm, variant = "danger", icon }: { label: string; confirmLabel: string; onConfirm: () => void; variant?: "danger" | "secondary" | "danger-text"; icon?: React.ReactNode }) {
   const [armed, setArmed] = useState(false);
+  if (variant === "danger-text") {
+    return armed ? (
+      <span className="flex flex-wrap items-center gap-x-4">
+        <button type="button" className={cx(textAction, "text-ember")} autoFocus onClick={() => { setArmed(false); onConfirm(); }}>{confirmLabel}</button>
+        <button type="button" className={cx(textAction, "text-fg-2")} onClick={() => setArmed(false)}>Cancel</button>
+      </span>
+    ) : (
+      <button type="button" className={cx(textAction, "text-ember")} onClick={() => setArmed(true)}>{label}</button>
+    );
+  }
   return armed ? (
     <span className="inline-flex items-center gap-1.5">
       <Button variant={variant} onClick={() => { setArmed(false); onConfirm(); }} autoFocus>{confirmLabel}</Button>
@@ -39,32 +51,42 @@ export function Mitigations() {
     <>
       <PageHeader
         title="Protection mode"
-        description="Start in Test (Shadow) and check the Test results. When Veyl never picks a normal visitor, let it act. Every block is temporary, one IP at a time, and undoable."
-        actions={c.killed ? <Button onClick={() => c.actions.release()}>Release kill switch</Button> : <ConfirmButton label="Kill switch" confirmLabel="Disable all Veyl blocking" icon={<OctagonX className="size-3.5" />} onConfirm={() => c.actions.kill()} />}
+        description="Review Test results before enabling temporary, reversible blocks."
+        actions={c.killed ? (
+          <div className="flex flex-wrap items-center gap-x-3">
+            <span className="text-[13px] text-ember" role="status">Blocking paused</span>
+            <button type="button" className={cx(textAction, "text-fg")} onClick={() => c.actions.release()}>Release kill switch</button>
+          </div>
+        ) : <ConfirmButton variant="danger-text" label="Kill switch" confirmLabel="Disable all Veyl blocking" onConfirm={() => c.actions.kill()} />}
       />
-      <div className="grid gap-3 md:grid-cols-3" role="radiogroup" aria-label="Protection mode">
+      <fieldset className="min-w-0 border-y border-line">
+        <legend className="sr-only">Protection mode</legend>
+        <div className="grid divide-y divide-line md:grid-cols-3 md:divide-x md:divide-y-0">
         {MODES.map((m) => {
           const on = mode === m.id;
           const disabled = (m.id !== "shadow" && !canWrite) || (c.killed && m.id !== "shadow");
           return (
-            <button key={m.id} role="radio" aria-checked={on} disabled={disabled} onClick={() => c.actions.setMode(m.id)} className={cx("glass relative p-5 text-left transition-opacity disabled:opacity-45", on && "ring-1 ring-steel")}>
-              {on && <motion.span layoutId="mode-ring" className="absolute inset-0 rounded-[14px] bg-accent-soft" transition={{ type: "spring", stiffness: 400, damping: 36 }} />}
-              <span className="relative flex items-center justify-between">
-                <span className="text-[14px] font-medium">{m.title}</span>
-                <span className={cx("size-3 rounded-full ring-1 ring-line-2", on && "bg-fg ring-0")} />
+            <label key={m.id} className={cx("flex min-w-0 items-start gap-3 px-3 py-2.5 transition-colors focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-fg", on && "bg-accent-soft", disabled ? "cursor-not-allowed" : "cursor-pointer hover:bg-accent-soft")}>
+              <input type="radio" name="protection-mode" checked={on} disabled={disabled} onChange={() => c.actions.setMode(m.id)} aria-labelledby={`mode-${m.id}-title`} aria-describedby={`mode-${m.id}-description`} className="mt-0.5 size-4 shrink-0 accent-fg" />
+              <span className="min-w-0">
+                <span id={`mode-${m.id}-title`} className="block text-[14px] font-semibold">{m.title}</span>
+                <span id={`mode-${m.id}-description`} className="mt-1 block max-w-[42ch] text-[13px] leading-snug text-fg-2">
+                  {m.body}
+                  {m.id !== "shadow" && !canWrite && <span className="mt-1 block text-fg-3">Requires write authorization.</span>}
+                </span>
               </span>
-              <span className="relative mt-1.5 block text-[12.5px] leading-relaxed text-fg-3">{m.body}</span>
-              {m.id !== "shadow" && !canWrite && <span className="relative mt-2 block text-[11.5px] text-fg-3">Requires write authorization.</span>}
-            </button>
+            </label>
           );
         })}
-      </div>
+        </div>
+      </fieldset>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[1fr_340px]">
-        <div className="space-y-4">
-          <Panel title="Pending approval" sub="Proposed by the engine. Nothing reaches your firewall until approved.">
+      <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <Panel title="Pending approval" action={<span className="text-[13px] tabular-nums text-fg-3">{pending.length}</span>}>
             {pending.length === 0 ? (
-              <p className="py-6 text-center text-[13px] text-fg-3">{mode === "shadow" ? "Shadow Mode creates no proposals. Its hypothetical decisions are on the Shadow Mode screen." : "Nothing waiting."}</p>
+              <p className="text-[13px] text-fg-3">
+                {mode === "shadow" ? <>Preview proposed blocks in <a href={`${c.base}/shadow`} className="font-medium text-fg underline underline-offset-2">Test results</a>.</> : "No proposals waiting for approval."}
+              </p>
             ) : (
               <ul className="divide-y divide-line">
                 <AnimatePresence initial={false}>
@@ -80,9 +102,9 @@ export function Mitigations() {
               </ul>
             )}
           </Panel>
-          <Panel title="Active" sub="Enforced through the veyl:enforce rule">
+          <Panel title="Active mitigations" action={<span className="text-[13px] tabular-nums text-fg-3">{active.length}</span>}>
             {active.length === 0 ? (
-              <Empty icon={<ShieldCheck className="size-5" />} title="No active mitigations" body="Veyl is not blocking anything on this project." />
+              <p className="text-[13px] text-fg-3">No active IP blocks on this project.</p>
             ) : (
               <ul className="divide-y divide-line">
                 {active.map((m) => (
@@ -97,29 +119,32 @@ export function Mitigations() {
               </ul>
             )}
           </Panel>
-          {history.length > 0 && (
-            <Panel title="History">
-              <ul className="space-y-1.5 text-[12.5px]">
-                {history.map((m) => <li key={m.id} className="flex gap-3"><Badge tone="muted">{m.status.replace("_", " ")}</Badge><span className="font-mono">{m.source}</span><span className="truncate text-fg-3">{m.reason}</span></li>)}
-              </ul>
-            </Panel>
-          )}
-        </div>
-        <Panel title="Safety guards" sub="Enforced in the engine, covered by tests">
-          <ul className="space-y-3 text-[12.5px] leading-relaxed text-fg-2">
+        <section aria-labelledby="safety-guards-title" className="mt-1 border-t border-line-2 pt-4 md:col-span-2">
+          <h2 id="safety-guards-title" className="mb-3 flex items-center gap-2 text-[14px] font-semibold"><ShieldCheck className="size-4 text-fg-3" aria-hidden />Safety guards</h2>
+          <ul className="grid gap-x-6 text-[13px] leading-snug sm:grid-cols-2 xl:grid-cols-4">
             {[
-              ["Single public IP only", "Ranges, private, loopback and reserved addresses are refused."],
-              ["Allowlist first", "Allowlisted sources are never proposed and are excluded from guard rules."],
-              ["Circuit breaker", "At most 20 new mitigations per project per hour. Beyond that, a person reviews."],
-              ["Temporary", "Default TTL is 1 hour. Expired entries are removed on reconcile."],
-              ["One rule", "All IPs compile into one veyl:enforce rule. It is never one rule per IP."],
-              ["No redundancy", "Sources Vercel is already mitigating are not proposed."],
-              ["Outage behaviour", "IP entries stay until Veyl reconciles. Guards expire natively at Vercel."],
+              ["Single public IP only", "Veyl excludes ranges and private, loopback, and reserved IPs."],
+              ["Allowlist first", "Proposals and guard rules skip allowlisted sources."],
+              ["Circuit breaker", "Human review after 20 new mitigations per project per hour."],
+              ["Temporary blocks", "Blocks default to 1 hour. Reconciliation removes expired entries."],
+              ["Shared firewall rule", "All blocked IPs share the veyl:enforce rule."],
+              ["No duplicate mitigation", "Veyl skips sources Vercel is already mitigating."],
+              ["During outages", "IP entries stay until Veyl reconciles. Guards expire in Vercel."],
             ].map(([k, v]) => (
-              <li key={k}><p className="font-medium text-fg">{k}</p><p className="text-fg-3">{v}</p></li>
+              <li key={k} className="border-t border-line py-2.5">
+                <p className="font-medium text-fg">{k}</p>
+                <p className="mt-1 text-fg-3">{v}</p>
+              </li>
             ))}
           </ul>
-        </Panel>
+        </section>
+        {history.length > 0 && (
+          <Panel className="md:col-span-2" title="History">
+            <ul className="space-y-1.5 text-[12.5px]">
+              {history.map((m) => <li key={m.id} className="flex gap-3"><Badge tone="muted">{m.status.replace("_", " ")}</Badge><span className="font-mono">{m.source}</span><span className="truncate text-fg-3">{m.reason}</span></li>)}
+            </ul>
+          </Panel>
+        )}
       </div>
     </>
   );

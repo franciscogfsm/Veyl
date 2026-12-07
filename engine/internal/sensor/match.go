@@ -32,15 +32,45 @@ func Match(r Request, trap string) (string, bool) {
 	if trap != "" && strings.HasPrefix(in.path, strings.ToLower(trap)) {
 		return TrapFamily, true
 	}
-	for i := len(Families) - 1; i >= 0; i-- {
-		for _, g := range Families[i].Groups {
+	for i := len(matchFamilies) - 1; i >= 0; i-- {
+		for _, g := range matchFamilies[i].Groups {
 			if in.group(g) {
-				return Families[i].ID, true
+				return matchFamilies[i].ID, true
 			}
 		}
 	}
 	return "", false
 }
+
+// matchFamilies is Families with condition values lowercased once (inputs are lowercased too), so
+// matching does not lowercase every value on every request. The rules sent to Vercel keep their case.
+var matchFamilies = func() []Family {
+	out := make([]Family, len(Families))
+	for i, f := range Families {
+		f.Groups = make([]vercel.ConditionGroup, len(Families[i].Groups))
+		for j, g := range Families[i].Groups {
+			cs := make([]vercel.Condition, len(g.Conditions))
+			for k, c := range g.Conditions {
+				switch v := c.Value.(type) {
+				case string:
+					if c.Op != "re" {
+						c.Value = strings.ToLower(v)
+					}
+				case []string:
+					l := make([]string, len(v))
+					for n, x := range v {
+						l[n] = strings.ToLower(x)
+					}
+					c.Value = l
+				}
+				cs[k] = c
+			}
+			f.Groups[j] = vercel.ConditionGroup{Conditions: cs}
+		}
+		out[i] = f
+	}
+	return out
+}()
 
 type matchInput struct {
 	path, raw, ua string
@@ -87,7 +117,6 @@ func op(c vercel.Condition, s string) bool {
 		return len(vals) == 1 && compiled(vals[0]).MatchString(s)
 	}
 	for _, v := range vals {
-		v = strings.ToLower(v)
 		switch c.Op {
 		case "pre":
 			if strings.HasPrefix(s, v) {

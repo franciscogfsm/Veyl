@@ -1,10 +1,11 @@
 "use client";
 
 import { Command } from "cmdk";
+import { AskVeyl } from "@/components/console/assistant";
 import {
-  Activity, BookOpen, Flame, LayoutGrid, Menu, Moon, Plug, Search, Settings, ShieldCheck, Sun, X,
+  Activity, BookOpen, Dashboard, Flame, Moon, PanelLeft, Plug, Search, Settings, ShieldCheck, Sun, X,
 } from "@/components/brand/icons";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -14,11 +15,11 @@ import { useConsole } from "@/lib/console";
 import { getToken, signOut } from "@/lib/auth";
 
 type Tab = { href: string; label: string; key: string };
-type Section = { label: string; short: string; icon: typeof LayoutGrid; tabs: Tab[] };
+type Section = { label: string; short: string; icon: typeof Dashboard; tabs: Tab[] };
 
 /** Five places. Related screens share a section and switch with tabs; every old URL still works. */
 export const SECTIONS: Section[] = [
-  { label: "Overview", short: "Overview", icon: LayoutGrid, tabs: [{ href: "", label: "Summary", key: "o" }, { href: "/traffic", label: "Traffic", key: "t" }, { href: "/delta", label: "Protection Delta", key: "d" }] },
+  { label: "Overview", short: "Overview", icon: Dashboard, tabs: [{ href: "", label: "Summary", key: "o" }, { href: "/traffic", label: "Traffic", key: "t" }, { href: "/delta", label: "Protection Delta", key: "d" }] },
   { label: "Live Activity", short: "Live", icon: Activity, tabs: [{ href: "/live", label: "Live Activity", key: "l" }] },
   { label: "Incidents", short: "Incidents", icon: Flame, tabs: [{ href: "/incidents", label: "Incidents", key: "i" }] },
   { label: "Response", short: "Response", icon: ShieldCheck, tabs: [{ href: "/mitigations", label: "Mode", key: "m" }, { href: "/shadow", label: "Test results", key: "s" }, { href: "/policies", label: "Setup", key: "p" }] },
@@ -51,16 +52,21 @@ const modeStyle = {
   enforce: { label: "Enforce", tone: "text-ember", dot: "bg-ember" },
 } as const;
 
+const sidebarToggleClass = "size-8 shrink-0 cursor-pointer place-items-center text-fg-2 transition-colors hover:text-fg [&>svg]:motion-safe:transition-transform [&>svg]:motion-safe:duration-150 motion-safe:hover:[&>svg]:scale-110 motion-safe:active:[&>svg]:scale-95";
+
 export function Shell({ children }: { children: ReactNode }) {
   const c = useConsole();
   const path = usePathname();
   const router = useRouter();
   const toggle = toggleTheme;
   const [palette, setPalette] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const reduceMotion = useReducedMotion();
   const [drawerAt, setDrawerAt] = useState<string | null>(null);
   const drawer = drawerAt === path; // closes itself on navigation
   const setDrawer = (open: boolean) => setDrawerAt(open ? path : null);
   const rel = path.slice(c.base.length) || "";
+  const isIncidentList = rel === "/incidents" || rel === "/incidents/";
 
   // Live console requires a session.
   useEffect(() => {
@@ -103,57 +109,71 @@ export function Shell({ children }: { children: ReactNode }) {
   const open = c.incidents.filter((i) => i.status === "open").length;
   const section = SECTIONS.find((s) => s.tabs.some((t) => tabActive(t.href, rel)));
   const sidebar = (
-    <nav aria-label="Console" className="flex h-full flex-col gap-6 px-3 py-4">
-      <Link href={c.kind === "demo" ? "/" : c.base} className="flex items-center gap-2 px-2">
-        <Mark size={20} />
-        <span className="text-[15px] font-semibold tracking-[-0.03em]">veyl</span>
-        {c.kind === "demo" && <Badge tone="outline" className="ml-auto">Demo</Badge>}
-      </Link>
-      <ul className="space-y-0.5">
+    <nav aria-label="Console" className={cx("flex h-full min-h-0 flex-col gap-5 overflow-x-hidden overflow-y-auto px-5 py-5 [&_a]:whitespace-nowrap", sidebarCollapsed && "lg:gap-3 lg:px-3 lg:py-4")}>
+      <div className={cx("flex items-center justify-between gap-2", sidebarCollapsed && "lg:flex-col lg:gap-2")}>
+        <Link href={c.kind === "demo" ? "/" : c.base} aria-label="Veyl" className="flex items-center gap-1.5 px-1.5">
+          <Mark size={24} className="shrink-0" />
+          <span className={cx("text-[19px] leading-none font-semibold tracking-[-0.045em]", sidebarCollapsed && "lg:hidden")}>veyl</span>
+          {c.kind === "demo" && <span className={cx("ml-0.5 inline-flex h-3.5 items-center rounded-full border border-line-2 px-1 text-[9px] leading-none font-medium text-fg-2", sidebarCollapsed && "lg:hidden")}>Demo</span>}
+        </Link>
+        <button type="button" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!sidebarCollapsed} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setSidebarCollapsed(!sidebarCollapsed)} className={cx(sidebarToggleClass, "hidden lg:grid")}>
+          <PanelLeft className="size-[18px]" />
+        </button>
+      </div>
+      <ul className={cx("space-y-1", sidebarCollapsed && "lg:space-y-0.5")}>
         {SECTIONS.map((s) => {
           const active = s.tabs.some((t) => tabActive(t.href, rel));
           const Icon = s.icon;
           return (
             <li key={s.label}>
-              <Link href={c.base + s.tabs[0].href} aria-current={active ? "page" : undefined} className={cx("group relative flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-[13.5px] transition-colors", active ? "text-fg" : "text-fg-3 hover:text-fg-2")}>
-                {active && <motion.span layoutId="nav-active" className="absolute inset-0 rounded-[10px] bg-[var(--glass-2)] shadow-[var(--glass-shadow)]" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
-                <Icon className="relative size-4 opacity-80" strokeWidth={1.8} />
-                <span className="relative">{s.label}</span>
-                {s.label === "Response" && c.mitigations.some((m) => m.status === "proposed") && <span className="relative ml-auto size-1.5 rounded-full bg-ember" aria-label="pending approvals" />}
-                {s.label === "Incidents" && open > 0 && <span className="relative ml-auto text-[11px] tabular text-fg-3">{open}</span>}
+              <Link href={c.base + s.tabs[0].href} title={sidebarCollapsed ? s.label : undefined} aria-current={active ? "page" : undefined} className={cx("relative flex h-9 items-center gap-2.5 rounded-md px-3 text-[13px] transition-colors", active ? "bg-accent-soft font-medium text-fg" : "text-fg-2 hover:bg-accent-soft hover:text-fg", sidebarCollapsed && "lg:h-8 lg:justify-center lg:px-0")}>
+                <Icon className="size-4 shrink-0" strokeWidth={1.8} />
+                <span className={sidebarCollapsed ? "lg:sr-only" : undefined}>{s.label}</span>
+                {s.label === "Response" && c.mitigations.some((m) => m.status === "proposed") && <span className={cx("ml-auto size-1.5 rounded-full bg-ember", sidebarCollapsed && "lg:absolute lg:top-1 lg:right-1")} aria-label="pending approvals" />}
+                {s.label === "Incidents" && open > 0 && <span className={cx("ml-auto text-[11px] tabular text-fg-3", sidebarCollapsed && "lg:sr-only")}>{open}</span>}
               </Link>
             </li>
           );
         })}
       </ul>
-      <div className="mt-auto space-y-1 px-1">
-        <Link href={c.base + "/connect"} className="flex h-8 items-center gap-2.5 rounded-[9px] px-2 text-[13px] text-fg-3 hover:text-fg-2">
-          <Plug className="size-[15px]" strokeWidth={1.8} /> {c.kind === "demo" ? "Onboarding preview" : "Connect project"}
+      <div className="mt-auto space-y-0.5 border-t border-line pt-2">
+        <Link href={c.base + "/connect"} title={sidebarCollapsed ? (c.kind === "demo" ? "Onboarding preview" : "Connect project") : undefined} className={cx("flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-fg-2 hover:bg-accent-soft hover:text-fg", sidebarCollapsed && "lg:justify-center lg:px-0")}>
+          <Plug className="size-4 shrink-0" strokeWidth={1.8} /> <span className={sidebarCollapsed ? "lg:sr-only" : undefined}>{c.kind === "demo" ? "Onboarding preview" : "Connect project"}</span>
         </Link>
-        <Link href="/docs" className="flex h-8 items-center gap-2.5 rounded-[9px] px-2 text-[13px] text-fg-3 hover:text-fg-2">
-          <BookOpen className="size-[15px]" strokeWidth={1.8} /> Documentation
+        <Link href="/docs" title={sidebarCollapsed ? "Documentation" : undefined} className={cx("flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-fg-2 hover:bg-accent-soft hover:text-fg", sidebarCollapsed && "lg:justify-center lg:px-0")}>
+          <BookOpen className="size-4 shrink-0" strokeWidth={1.8} /> <span className={sidebarCollapsed ? "lg:sr-only" : undefined}>Documentation</span>
         </Link>
       </div>
     </nav>
   );
 
   return (
-    <div className="relative z-10 flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-[232px] shrink-0 border-r border-line lg:block">{sidebar}</aside>
+    <div className={cx("console-frame relative z-10 flex min-h-dvh lg:py-3 lg:pr-3", isIncidentList && "h-dvh overflow-hidden")}>
+      <aside className={cx("sticky top-3 hidden h-[calc(100dvh-1.5rem)] shrink-0 motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] lg:block", sidebarCollapsed ? "w-[68px]" : "w-[224px]")}>{sidebar}</aside>
       <AnimatePresence>
         {drawer && (
           <>
-            <motion.div className="fixed inset-0 z-40 bg-black/40 lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setDrawer(false)} />
-            <motion.aside className="glass glass-strong fixed inset-y-2 left-2 z-50 w-[248px] lg:hidden" initial={{ x: -280 }} animate={{ x: 0 }} exit={{ x: -280 }} transition={{ type: "spring", stiffness: 380, damping: 36 }}>
+            <motion.div className="fixed inset-0 z-40 bg-black/40 lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.22 }} onClick={() => setDrawer(false)} />
+            <motion.aside
+              className="glass glass-strong fixed inset-y-2 left-2 z-50 w-[248px] lg:hidden"
+              initial={{ x: reduceMotion ? "0%" : "-105%" }}
+              animate={{ x: "0%" }}
+              exit={{ x: reduceMotion ? "0%" : "-105%", transition: { duration: reduceMotion ? 0 : 0.22, ease: [0.4, 0, 0.8, 0.4] } }}
+              transition={{ duration: reduceMotion ? 0 : 0.3, ease: [0.22, 1, 0.36, 1] }}
+            >
               {sidebar}
             </motion.aside>
           </>
         )}
       </AnimatePresence>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-[color-mix(in_oklab,var(--bg)_72%,transparent)] px-4 backdrop-blur-xl lg:px-6">
-          <button className="lg:hidden" onClick={() => setDrawer(true)} aria-label="Open navigation"><Menu className="size-5 text-fg-2" /></button>
+      <div className="flex min-w-0 flex-1 flex-col bg-[var(--workspace-surface)] lg:rounded-[18px] lg:border lg:border-line">
+        <div className="sticky top-0 z-30 shrink-0 lg:-mx-px lg:-mt-[calc(0.75rem+1px)] lg:bg-[var(--frame-surface)] lg:pt-3">
+        <header className="flex h-14 items-center gap-3 border-b border-line bg-[var(--workspace-surface)] px-4 lg:rounded-t-[18px] lg:border-x lg:border-t lg:px-6">
+          <button type="button" className={cx(sidebarToggleClass, "grid lg:hidden")} onClick={() => setDrawer(true)} aria-label="Open navigation" aria-expanded={drawer}>
+            <PanelLeft className="size-[18px]" />
+          </button>
           <div className="flex min-w-0 items-center gap-2.5">
+            {section && <span className="hidden shrink-0 items-center gap-2.5 text-[12px] text-fg-3 xl:flex">{section.label}<span aria-hidden>/</span></span>}
             <span className="truncate text-[13px] font-medium">{c.project?.name ?? (c.ready ? "No project" : "Loading…")}</span>
             {c.project && <Badge tone="muted" className="hidden sm:inline-flex">{c.project.plan}</Badge>}
             {c.project && (
@@ -172,7 +192,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </span>
           )}
           <div className="ml-auto flex items-center gap-1.5">
-            <button onClick={() => setPalette(true)} className="flex h-8 items-center gap-2 rounded-[9px] px-2.5 text-[12.5px] text-fg-3 ring-1 ring-line-2 transition-colors hover:text-fg-2">
+            <button onClick={() => setPalette(true)} aria-label="Search console" className="flex h-8 items-center gap-2 rounded-lg border border-line bg-[var(--workspace-surface)] px-2.5 text-[12.5px] text-fg-3 transition-colors hover:border-line-2 hover:text-fg-2">
               <Search className="size-3.5" /> <span className="hidden sm:inline">Search</span> <span className="hidden sm:inline-flex"><Kbd>⌘K</Kbd></span>
             </button>
             <button onClick={toggle} className="grid size-8 place-items-center rounded-[9px] text-fg-3 hover:text-fg" aria-label="Toggle light and dark theme">
@@ -184,33 +204,37 @@ export function Shell({ children }: { children: ReactNode }) {
             )}
           </div>
         </header>
+        </div>
         {c.error && (
           <div role="alert" className="mx-4 mt-4 rounded-xl px-4 py-3 text-[13px] text-ember ring-1 ring-ember/30 lg:mx-6">
             {c.kind === "live" ? `Cannot reach the Veyl engine: ${c.error}` : `Demo data failed to load: ${c.error}`}
           </div>
         )}
-        <main className="min-w-0 flex-1 px-4 pt-4 pb-[calc(88px+env(safe-area-inset-bottom,0px))] lg:px-6 lg:pb-6">
-          <div className="mx-auto w-full max-w-[2200px]">
+        <main className={cx("min-w-0 flex-1 px-4 pt-3 pb-[calc(88px+env(safe-area-inset-bottom,0px))] lg:px-6 lg:pb-6", isIncidentList && "flex min-h-0 flex-col")}>
+          <div className={cx("mx-auto w-full max-w-[2200px]", isIncidentList && "flex min-h-0 flex-1 flex-col")}>
             {section && section.tabs.length > 1 && (
-              <div role="tablist" aria-label={section.label} className="-mx-4 mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
-                {section.tabs.map((t) => {
-                  const on = tabActive(t.href, rel);
-                  return (
-                    <Link key={t.href} role="tab" aria-selected={on} href={c.base + t.href} className={cx("relative shrink-0 px-3 pt-1 pb-2.5 text-[13px] font-medium whitespace-nowrap transition-colors", on ? "text-fg" : "text-fg-3 hover:text-fg-2")}>
-                      {t.label}
-                      {on && <motion.span layoutId="section-tab" className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-fg" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
-                    </Link>
-                  );
-                })}
+              <div className="console-tabs sticky top-14 z-20 -mx-4 mb-4 px-4 pt-2 lg:top-[4.25rem] lg:-mx-6 lg:px-6">
+                <div role="tablist" aria-label={section.label} className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
+                  {section.tabs.map((t) => {
+                    const on = tabActive(t.href, rel);
+                    return (
+                      <Link key={t.href} role="tab" aria-selected={on} href={c.base + t.href} className={cx("relative shrink-0 px-3 pt-1 pb-2.5 text-[13px] font-medium whitespace-nowrap transition-colors", on ? "text-fg" : "text-fg-3 hover:text-fg-2")}>
+                        {t.label}
+                        {on && <motion.span layoutId="section-tab" className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-fg" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
+                      </Link>
+                    );
+                  })}
+                </div>
               </div>
             )}
             {/* Enter-only fade: the next screen never waits for the previous one to animate out. */}
-            <motion.div key={rel.split("/")[1] ?? "root"} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}>
+            <motion.div className={cx("console-content", isIncidentList && "flex min-h-0 flex-1 flex-col")} key={rel.split("/")[1] ?? "root"} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}>
               {children}
             </motion.div>
           </div>
         </main>
       </div>
+      <AskVeyl />
       <nav aria-label="Quick navigation" className="fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom,0px))] z-30 lg:hidden">
         <div className="glass glass-strong mx-auto flex h-14 max-w-md items-stretch justify-around rounded-[18px]! px-1">
           {SECTIONS.map((s) => {

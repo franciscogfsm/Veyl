@@ -1,5 +1,6 @@
 "use client";
 
+import { AISettings } from "@/components/console/assistant";
 import { DrainCard } from "@/components/console/drain";
 import { Check, CircleAlert, FileClock, Plus, ShieldCheck } from "@/components/brand/icons";
 import Link from "next/link";
@@ -120,7 +121,7 @@ export function Audit() {
       <PageHeader
         title="Audit log"
         description="Append-only and hash-chained: each entry commits to the previous entry's SHA-256, so any edit or deletion is detectable. Credentials never appear here."
-        eyebrow={c.kind === "live" ? (verify ? <Badge tone={verify.valid ? "veyl" : "high"} dot>{verify.valid ? "Chain verified" : "Chain broken"}</Badge> : <Badge tone="muted">Verifying…</Badge>) : <Badge tone="outline">Engine audit from the synthetic run</Badge>}
+        eyebrow={c.kind === "live" && (verify ? <Badge tone={verify.valid ? "veyl" : "high"} dot>{verify.valid ? "Chain verified" : "Chain broken"}</Badge> : <Badge tone="muted">Verifying…</Badge>)}
       />
       <Glass className="overflow-hidden">
         {c.audit.length === 0 ? (
@@ -178,9 +179,12 @@ export function SettingsScreen() {
             </div>
           </Panel>
         </div>
+        <div className="grid gap-4">
+        <AISettings />
         <Panel title="Allowlist" sub="IPs and CIDR ranges for authorized scanners, monitors and partners. Never proposed for mitigation, and excluded from guards.">
           <AllowlistEditor key={initial} initial={initial} />
         </Panel>
+        </div>
         <div className="grid gap-4 lg:col-span-2 lg:grid-cols-2 xl:col-span-1 xl:grid-cols-1">
         <Panel title="Data minimization & retention" sub="What Veyl stores, and for how long">
           <ul className="space-y-2 text-[12.5px] leading-relaxed text-fg-2">

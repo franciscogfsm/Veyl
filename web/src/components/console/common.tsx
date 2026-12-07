@@ -12,11 +12,13 @@ import type { Confidence, DeltaClass, Observation, Snapshot } from "@/lib/types"
 
 export function PageHeader({ title, description, actions, eyebrow }: { title: string; description?: ReactNode; actions?: ReactNode; eyebrow?: ReactNode }) {
   return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <div className="min-w-0 max-w-4xl">
-        {eyebrow && <div className="mb-2">{eyebrow}</div>}
-        <h1 className="text-[20px] font-semibold sm:text-[22px] tracking-[-0.03em] text-fg">{title}</h1>
-        {description && <p className="mt-1 text-[13px] leading-relaxed sm:text-[13.5px] text-fg-3">{description}</p>}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <h1 className="text-[20px] font-semibold sm:text-[22px] tracking-[-0.03em] text-fg">{title}</h1>
+          {eyebrow && <div>{eyebrow}</div>}
+        </div>
+        {description && <p className={eyebrow ? "mt-1.5 text-[13px] leading-snug text-fg-3" : "text-[13px] leading-snug text-fg-3"}>{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -50,7 +52,12 @@ export function TextLink({ href, children }: { href: string; children: ReactNode
 /** Per-minute series: provider-mitigated vs allowed-but-observed. Uses snapshots (demo) or the feed (live). */
 export function activitySeries(snapshots: Snapshot[], feed: Observation[], now: Date, minutes = 90) {
   if (snapshots.length) {
-    const upto = snapshots.filter((s) => new Date(s.at).getTime() <= now.getTime()).slice(-minutes);
+    const end = now.getTime();
+    const start = (Math.floor(end / 60000) - minutes + 1) * 60000;
+    const upto = snapshots.filter((s) => {
+      const at = new Date(s.at).getTime();
+      return at >= start && at <= end;
+    });
     const pick = (s: Snapshot, pred: (k: string) => boolean) => Object.entries(s.outcomes ?? {}).filter(([k]) => pred(k)).reduce((a, [, v]) => a + v, 0);
     return {
       labels: upto.map((s) => new Date(s.at).toISOString().slice(11, 16)),

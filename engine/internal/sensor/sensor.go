@@ -33,6 +33,7 @@ type Family struct {
 	Experimental bool    // relies on condition semantics validated only against the OpenAPI schema
 	Promotable   bool    // precise enough to become a native guard rule (deny + persistent action)
 	Lookalike    bool    // ordinary users occasionally produce it (search terms quoting payloads): never merged, never links sources alone
+	DrainOnly    bool    // matched only from Log Drain requests (package sigs); never compiled into a Vercel rule
 	Groups       []vercel.ConditionGroup
 }
 
@@ -82,7 +83,8 @@ var Families = []Family{
 		ID: "scanner_tooling", Title: "Offensive tooling user agents", Weight: 5, Value: 2,
 		Description: "User agents of common open-source scanners. Weak on its own: trivially spoofed or removed.",
 		Groups: anyOf("user_agent", "sub", "sqlmap", "nikto", "nuclei", "masscan", "zgrab", "gobuster", "ffuf",
-			"dirbuster", "wpscan", "feroxbuster", "dirsearch", "whatweb", "nmap", "acunetix", "openvas"),
+			"dirbuster", "wpscan", "feroxbuster", "dirsearch", "whatweb", "nmap", "acunetix", "openvas",
+			"commix", "wfuzz", "hydra", "nessus", "netsparker", "xsstrike", "arachni", "jaeles"), // 25 groups: the rule maximum
 	},
 	{
 		ID: "admin_probe", Title: "Admin & framework probing", Weight: 14, Value: 6,
@@ -144,8 +146,24 @@ var Families = []Family{
 	},
 }
 
+// DrainFamilies are detected from Log Drain requests by package sigs, with signature lists far
+// larger than Vercel rules allow. They never become rules or guards.
+var DrainFamilies = []Family{
+	{ID: "webshell", Title: "Web shell probing", Weight: 22, Promotable: true, DrainOnly: true,
+		Description: "Requests for the file names of known web shells and backdoors, looking for a site someone already compromised."},
+	{ID: "oob_callback", Title: "Out-of-band callback domains", Weight: 24, Promotable: true, DrainOnly: true,
+		Description: "Payloads pointing at interaction-capture services (interactsh, Burp Collaborator, dnslog): blind SSRF, injection and Log4Shell testing."},
+	{ID: "cve_exploit", Title: "Known CVE exploit paths", Weight: 26, Promotable: true, DrainOnly: true,
+		Description: "Exact request paths of public exploits for known CVEs (Sigma, CrowdSec and CISA KEV classics), for software the site does not run."},
+	{ID: "attack_marker", Title: "Attack tool & AI agent markers", Weight: 30, Promotable: true, DrainOnly: true,
+		Description: "User agents and probe markers that AI pentest frameworks and attack tools put in their own requests (ARTEX, HexStrike, PentAGI, CyberStrikeAI and others)."},
+}
+
 var byID = func() map[string]Family {
 	m := map[string]Family{}
+	for _, f := range DrainFamilies {
+		m[f.ID] = f
+	}
 	for _, f := range Families {
 		m[f.ID] = f
 	}

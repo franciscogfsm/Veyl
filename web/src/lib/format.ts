@@ -94,6 +94,10 @@ export const familyShort: Record<string, string> = {
   recon_artifacts: "API recon",
   exploit_payload: "Exploit payloads",
   framework_probe: "Framework probe",
+  cve_exploit: "Known CVE exploit",
+  webshell: "Web shell probe",
+  oob_callback: "Callback payload",
+  attack_marker: "Attack tool marker",
   misc: "Merged families",
   trap: "Robots.txt trap",
 };

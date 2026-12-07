@@ -1,10 +1,9 @@
 "use client";
 
-import { Info } from "@/components/brand/icons";
 import { DeltaFlow } from "@/components/charts/charts";
 import { Loading, PageHeader } from "@/components/console/common";
 import { deltaFlows } from "@/components/console/screens/overview";
-import { Badge, Glass, Num, Panel, Stat } from "@/components/ui/primitives";
+import { Num, Panel, Stat } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
 import { n } from "@/lib/format";
 
@@ -14,73 +13,61 @@ export function Delta() {
   const d = c.delta;
   const { total, flows } = deltaFlows(d);
   const missed = flows.find((f) => f.key === "additional")!.value + flows.find((f) => f.key === "partial")!.value;
-  const rows: [string, number, string][] = [
-    ["Mitigated by Vercel system protection", d.firewall.systemMitigated, "DDoS mitigation and other system rules. Attributed to Vercel."],
-    ["Mitigated by your existing rules", d.firewall.customerMitigated, "Your custom rules. Attributed to your configuration."],
-    ["Allowed, made visible by Veyl sensors", d.firewall.sensorObserved, "Log-only matches. Allowed by your firewall. This is the slice Vercel alone does not surface per source."],
-    ["Mitigated by Veyl-owned rules", d.firewall.veylMitigated, "Only non-zero when a Veyl rule or guard actually denied traffic."],
+  const rows: [string, number][] = [
+    ["Mitigated by Vercel system rules", d.firewall.systemMitigated],
+    ["Mitigated by your firewall rules", d.firewall.customerMitigated],
+    ["Allowed and observed by Veyl", d.firewall.sensorObserved],
+    ["Mitigated by Veyl rules", d.firewall.veylMitigated],
   ];
   const score = c.demo?.score.shadow;
   return (
     <>
-      <PageHeader
-        title="Protection Delta"
-        description="What Veyl caught that your firewall missed. Anything Vercel already stopped is never counted as Veyl's."
-      />
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
-        <Glass className="col-span-2 p-4 sm:p-5 lg:col-span-1">
-          <p className="text-[12px] text-fg-3">Threats your firewall did not fully stop</p>
-          <p className="mt-1 text-[34px] leading-none font-semibold tracking-[-0.04em] text-veyl"><Num value={missed} /></p>
-          <p className="mt-2 text-[12px] leading-relaxed text-fg-3">
-            Medium or high confidence, allowed at least in part. {d.shadowWouldMitigate} crossed Veyl&apos;s threshold in Shadow Mode.
-          </p>
-        </Glass>
-        <Glass className="p-4 sm:p-5"><Stat label="Shadow decisions" value={d.shadowWouldMitigate} hint="Veyl would have acted" /></Glass>
-        <Glass className="p-4 sm:p-5"><Stat label="Redundant" value={d.shadowRedundant} hint="Vercel was already mitigating" /></Glass>
-        <Glass className="col-span-2 p-4 sm:col-span-1 sm:p-5">
-          <p className="text-[12px] text-fg-3">Reviewed precision</p>
-          <p className="mt-1 text-[22px] font-semibold tracking-[-0.03em] sm:text-[26px]">{d.precision === null ? "—" : `${Math.round(d.precision * 100)}%`}</p>
-          <p className="mt-1 text-[12px] text-fg-3">{d.precision === null ? <Badge tone="muted">needs ≥ 20 labels</Badge> : `n = ${d.precisionSample}`}</p>
-        </Glass>
+      <PageHeader title="Protection Delta" />
+      <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line pt-3 sm:flex sm:flex-wrap sm:gap-x-8">
+        <Stat label="Missed or partially stopped" value={missed} tone="veyl" />
+        <Stat label="Shadow decisions" value={d.shadowWouldMitigate} />
+        <Stat label="Redundant decisions" value={d.shadowRedundant} />
+        {d.precision === null ? (
+          <p className="self-center text-[12px] text-fg-3">Precision needs 20 reviews</p>
+        ) : (
+          <Stat label={`Precision (${n(d.precisionSample)} reviews)`} value={d.precision * 100} format={(value) => `${Math.round(value)}%`} />
+        )}
       </div>
-      <div className="mt-4 grid gap-4 xl:grid-cols-12">
-        <Panel className="xl:col-span-7" title="Where suspicious sources ended up" sub={`≥ ${n(d.shadowAllowedAfter)} matched requests were allowed after Veyl would have blocked`}>
-          <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={200} />
+      <div className="mt-3 grid items-start gap-x-6 gap-y-3 lg:grid-cols-12">
+        <Panel className="lg:col-span-7" title="Source outcomes" sub={`≥ ${n(d.shadowAllowedAfter)} matched requests allowed after a would-be block`}>
+          <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={184} />
         </Panel>
-        <Panel className="xl:col-span-5" title="Request attribution" sub="Requests that matched a firewall policy or a Veyl sensor">
+        <Panel className="lg:col-span-5" title="Matched requests">
           <table className="w-full table-fixed text-[13px]">
             <tbody className="divide-y divide-line">
-              {rows.map(([k, v, why]) => (
-                <tr key={k} title={why}>
-                  <td className="py-2 pr-4">
-                    <p className="text-fg">{k}</p>
-                    <p className="truncate text-[11.5px] text-fg-3">{why}</p>
-                  </td>
-                  <td className="tabular w-20 py-2 text-right text-[14px] font-medium"><Num value={v} /></td>
+              {rows.map(([label, count]) => (
+                <tr key={label}>
+                  <th scope="row" className="py-1.5 pr-3 text-left font-normal">{label}</th>
+                  <td className="tabular w-20 py-1.5 text-right text-[14px] font-medium"><Num value={count} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </Panel>
       </div>
-      <Glass className="mt-4 px-4 py-3 sm:px-5">
-        <ul className="grid gap-x-6 gap-y-1.5 text-[12px] leading-relaxed text-fg-3 lg:grid-cols-2">
-          {[...d.notes, "A single deny does not mean later requests were blocked. Only observed outcomes are counted."].map((note) => (
-            <li key={note} className="flex gap-2"><Info className="mt-0.5 size-3.5 shrink-0" />{note}</li>
-          ))}
-        </ul>
-      </Glass>
       {score && (
-        <Panel className="mt-4" title="Ground truth for this synthetic scenario" sub="Only available in simulation. Production telemetry has no ground truth, so Veyl never shows recall for real projects.">
-          <div className="grid grid-cols-2 gap-6 text-[13px] sm:grid-cols-4">
-            <div><p className="text-fg-3">Threat actors in scenario</p><p className="mt-1 text-[22px] font-semibold tabular">{score.Positives}</p></div>
-            <div><p className="text-fg-3">Fully stopped by Vercel alone</p><p className="mt-1 text-[22px] font-semibold tabular text-vercel">{score.VercelAloneFull}</p></div>
-            <div><p className="text-fg-3">Vercel + Veyl</p><p className="mt-1 text-[22px] font-semibold tabular text-veyl">{score.VercelPlusVeyl}</p></div>
-            <div><p className="text-fg-3">Benign sources flagged</p><p className="mt-1 text-[22px] font-semibold tabular">{score.FP}</p></div>
+        <Panel className="mt-2" title="Simulation ground truth">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-8">
+            <Stat label="Threat actors" value={score.Positives} />
+            <Stat label="Fully stopped by Vercel" value={score.VercelAloneFull} />
+            <Stat label="Vercel + Veyl" value={score.VercelPlusVeyl} tone="veyl" />
+            <Stat label="Benign sources flagged" value={score.FP} />
           </div>
-          <p className="mt-4 text-[12.5px] text-fg-3">Missed: {(score.MissedKinds ?? []).join(", ").replaceAll("_", " ") || "none"}. A low-and-slow prober that touches one family every 20 minutes stays below the high-confidence threshold by design. See the benchmark suite for multi-seed results.</p>
         </Panel>
       )}
+      <details className="mt-2 border-t border-line text-[12px] text-fg-3">
+        <summary className="cursor-pointer py-2 font-medium">Measurement notes</summary>
+        <ul className="list-disc space-y-1 pb-2 pl-4">
+          {d.notes.map((note) => <li key={note}>{note}</li>)}
+          <li>Counts reflect observed outcomes for individual requests.</li>
+          {score && <li>Missed in simulation: {(score.MissedKinds ?? []).join(", ").replaceAll("_", " ") || "none"}.</li>}
+        </ul>
+      </details>
     </>
   );
 }

@@ -17,7 +17,11 @@ function monotone(pts: [number, number][]) {
   let d = `M${pts[0][0]},${pts[0][1]}`;
   for (let i = 0; i < n - 1; i++) {
     const h = dx(i) / 3;
-    d += `C${pts[i][0] + h},${pts[i][1] + t[i] * h} ${pts[i + 1][0] - h},${pts[i + 1][1] - t[i + 1] * h} ${pts[i + 1][0]},${pts[i + 1][1]}`;
+    const min = Math.min(pts[i][1], pts[i + 1][1]);
+    const max = Math.max(pts[i][1], pts[i + 1][1]);
+    const start = Math.max(min, Math.min(max, pts[i][1] + t[i] * h));
+    const end = Math.max(min, Math.min(max, pts[i + 1][1] - t[i + 1] * h));
+    d += `C${pts[i][0] + h},${start} ${pts[i + 1][0] - h},${end} ${pts[i + 1][0]},${pts[i + 1][1]}`;
   }
   return d;
 }
@@ -32,14 +36,29 @@ export interface Series {
   values: number[];
 }
 
-export function AreaChart({ series, labels, height = 180, format = (v) => String(Math.round(v)) }: { series: Series[]; labels: string[]; height?: number; format?: (v: number) => string }) {
+const compactCount = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+
+function countTicks(peak: number, scale: "linear" | "log") {
+  if (scale === "log") {
+    const decades = Math.max(1, Math.ceil(Math.log10(peak)));
+    const step = Math.ceil(decades / 5);
+    return [0, ...Array.from({ length: Math.ceil(decades / step) }, (_, i) => 10 ** ((i + 1) * step))];
+  }
+  const rawStep = Math.max(1, peak / 4);
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const step = ([1, 2, 2.5, 5, 10].find((v) => v * magnitude >= rawStep) ?? 10) * magnitude;
+  const wholeStep = Math.ceil(step);
+  return Array.from({ length: 1 + Math.ceil(peak / wholeStep) }, (_, i) => i * wholeStep);
+}
+
+export function AreaChart({ series, labels, height = 180, format = (v) => String(Math.round(v)), axis }: { series: Series[]; labels: string[]; height?: number | string; format?: (v: number) => string; axis?: "linear" | "log" }) {
   const id = useId();
   const ref = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
   const reduce = useReducedMotion();
-  // Fixed pixel height, stretched width: the chart never grows taller on wide screens. Axis text is HTML so it never scales.
   const W = 800;
-  const H = height - 22;
+  const H = typeof height === "number" ? height - 22 : 400;
+  const plotHeight = typeof height === "number" ? H : height;
   const pad = { t: 10, b: 2, l: 0, r: 0 };
   const len = labels.length;
   const stacked = useMemo(() => {
@@ -50,17 +69,27 @@ export function AreaChart({ series, labels, height = 180, format = (v) => String
       return { ...s, lo, hi: [...acc] };
     });
   }, [series, len]);
-  const max = Math.max(1, ...(stacked.at(-1)?.hi ?? [1]));
+  const peak = (stacked.at(-1)?.hi ?? []).reduce((max, value) => Math.max(max, value), 1);
+  const ticks = axis ? countTicks(peak, axis) : [];
+  const max = ticks.at(-1) ?? peak;
+  const transform = axis === "log" ? Math.log1p : (v: number) => v;
+  const scaledMax = transform(max);
+  const hoveredIndex = hover === null || len === 0 ? null : Math.min(hover, len - 1);
   const x = (i: number) => pad.l + (i / Math.max(1, len - 1)) * (W - pad.l - pad.r);
-  const y = (v: number) => pad.t + (1 - v / max) * (H - pad.t - pad.b);
+  const y = (v: number) => pad.t + (1 - transform(v) / scaledMax) * (H - pad.t - pad.b);
 
   return (
-    <div className="relative">
+    <div className={cx("relative", axis && "ml-11")}>
+      {axis && (
+        <div className="pointer-events-none absolute inset-y-0 right-full w-11 pr-2 text-right font-mono text-[11px] text-fg-3" style={{ height: plotHeight }} aria-hidden>
+          {ticks.map((tick) => <span key={tick} className="absolute right-2 -translate-y-1/2" style={{ top: `${y(tick) / H * 100}%` }}>{compactCount.format(tick)}</span>)}
+        </div>
+      )}
       <svg
         ref={ref}
         viewBox={`0 0 ${W} ${H}`}
         className="block w-full touch-pan-y overflow-visible"
-        style={{ height: H }}
+        style={{ height: plotHeight }}
         preserveAspectRatio="none"
         onPointerMove={(e) => {
           const r = ref.current!.getBoundingClientRect();
@@ -78,8 +107,8 @@ export function AreaChart({ series, labels, height = 180, format = (v) => String
             </linearGradient>
           ))}
         </defs>
-        {[0.25, 0.5, 0.75].map((g) => (
-          <line key={g} x1={0} x2={W} y1={pad.t + g * (H - pad.t - pad.b)} y2={pad.t + g * (H - pad.t - pad.b)} stroke="var(--line-2)" strokeDasharray="2 4" vectorEffect="non-scaling-stroke" />
+        {(axis ? ticks.map(y) : [0.25, 0.5, 0.75].map((g) => pad.t + g * (H - pad.t - pad.b))).map((gridY) => (
+          <line key={gridY} x1={0} x2={W} y1={gridY} y2={gridY} stroke="var(--line-2)" strokeDasharray="2 4" vectorEffect="non-scaling-stroke" />
         ))}
         {/* Reveal once on mount with a clip, never by stroke length: a stroke-length animation leaves gaps when new data changes the path. */}
         <clipPath id={`${id}-reveal`}>
@@ -98,16 +127,16 @@ export function AreaChart({ series, labels, height = 180, format = (v) => String
             );
           })}
         </g>
-        {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={H - pad.b} stroke="var(--fg-3)" strokeOpacity={0.6} strokeDasharray="3 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
+        {hoveredIndex !== null && <line x1={x(hoveredIndex)} x2={x(hoveredIndex)} y1={pad.t} y2={H - pad.b} stroke="var(--fg-3)" strokeOpacity={0.6} strokeDasharray="3 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
       </svg>
-      {/* Point markers are HTML so they stay round on the stretched SVG. The SVG is exactly H px tall, so y() is pixels. */}
-      <div className="pointer-events-none absolute inset-x-0 top-0" style={{ height: H }} aria-hidden>
-        {hover !== null
+      {/* Markers use viewBox percentages so they track the curves at any rendered height. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0" style={{ height: plotHeight }} aria-hidden>
+        {hoveredIndex !== null
           ? stacked.map((s) => (
-              <span key={s.key} className="absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-[var(--bg)] transition-[left,top] duration-100" style={{ left: `${(hover / Math.max(1, len - 1)) * 100}%`, top: y(s.hi[hover] ?? 0), background: s.color }} />
+              <span key={s.key} className="absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-[var(--bg)]" style={{ left: `${(x(hoveredIndex) / W) * 100}%`, top: `${(y(s.hi[hoveredIndex] ?? 0) / H) * 100}%`, background: s.color }} />
             ))
           : len > 1 && stacked.length > 0 && (
-              <span className="pulse-dot absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: "100%", top: y(stacked.at(-1)!.hi[len - 1] ?? 0), background: stacked.at(-1)!.color }} />
+              <span className="pulse-dot absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: "100%", top: `${(y(stacked.at(-1)!.hi[len - 1] ?? 0) / H) * 100}%`, background: stacked.at(-1)!.color }} />
             )}
       </div>
       <div className="relative mt-1.5 h-4 font-mono text-[10.5px] text-fg-3" aria-hidden>
@@ -119,16 +148,16 @@ export function AreaChart({ series, labels, height = 180, format = (v) => String
           ) : null,
         )}
       </div>
-      {hover !== null && (
-        <div className="pointer-events-none absolute top-0 z-10 min-w-36 rounded-[10px] bg-[var(--bg-2)] px-3 py-2 text-[12px] shadow-[0_12px_32px_-8px_rgb(0_0_0/0.5)] ring-1 ring-line-2 transition-[left] duration-100" style={{ left: `clamp(0px, calc(${(hover / Math.max(1, len - 1)) * 100}% ${hover > len / 2 ? "- 160px" : "+ 12px"}), calc(100% - 150px))` }}>
-          <p className="mb-1 font-mono text-[11px] text-fg-3">{labels[hover]}</p>
+      {hoveredIndex !== null && (
+        <div className="pointer-events-none absolute top-0 z-10 min-w-36 rounded-[10px] bg-[var(--bg-2)] px-3 py-2 text-[12px] shadow-[0_12px_32px_-8px_rgb(0_0_0/0.5)] ring-1 ring-line-2" style={{ left: `clamp(0px, calc(${(x(hoveredIndex) / W) * 100}% ${hoveredIndex > len / 2 ? "- 160px" : "+ 12px"}), calc(100% - 150px))` }}>
+          <p className="mb-1 font-mono text-[11px] text-fg-3">{labels[hoveredIndex]}</p>
           {series.map((s) => (
             <p key={s.key} className="flex items-center justify-between gap-4">
               <span className="flex items-center gap-1.5 text-fg-2">
                 <span className="size-1.5 rounded-full" style={{ background: s.color }} />
                 {s.label}
               </span>
-              <span className="tabular font-medium text-fg">{format(s.values[hover] ?? 0)}</span>
+              <span className="tabular font-medium text-fg">{format(s.values[hoveredIndex] ?? 0)}</span>
             </p>
           ))}
         </div>

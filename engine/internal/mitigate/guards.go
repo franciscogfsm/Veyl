@@ -15,7 +15,7 @@ import (
 // requires an explicit human action (never automatic) and write authorization.
 func (m *Manager) PromoteGuard(ctx context.Context, projectID, family, duration, actor string) (vercel.Rule, error) {
 	f, ok := sensor.Get(family)
-	if !ok || !f.Promotable {
+	if !ok || !f.Promotable || f.DrainOnly {
 		return vercel.Rule{}, fmt.Errorf("family %q cannot be promoted to a guard", family)
 	}
 	if !slices.Contains(sensor.GuardDurations, duration) {
