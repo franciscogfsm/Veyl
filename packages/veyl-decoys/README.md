@@ -12,7 +12,8 @@ Then deploy. That's it.
 
 ## What it adds
 
-- About 30 static files (300 KB) under your project's secret trap path: a staff login page, a “leaked” config backup, an API spec with nearly 150 internal calls, and pages of fake customer records.
+- About 250 static files (650 KB) under your project's secret trap path: a staff login page, two "leaked" env files, an ops runbook, a database dump, an API spec with about 150 internal calls, and 200 fake users that show up consistently across every listing, profile and the dump.
+- Every link leads to a file that exists, so there is never a dead end. The password hashes are random and crack to nothing.
 - `Disallow` lines for them in `robots.txt`.
 
 Google and honest AI crawlers obey `Disallow` and never visit. Attack bots and AI agents read `robots.txt` looking for hidden paths, then work through the fake endpoints. Every request they make is under the trap path, so Veyl flags it.

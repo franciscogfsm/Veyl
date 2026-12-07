@@ -12,7 +12,7 @@ const crypto = require("crypto");
 
 const TRAP = /^\/internal-api-[0-9a-f]{10}$/;
 const LEAKED = ["users", "customers", "orders", "invoices", "api-keys", "sessions"]; // served as paged data
-const PAGES = 4;
+const PAGES = 8; // 200 people: enough to look like a real table, ~1 MB in total
 const RESOURCES = [...LEAKED, "accounts", "payments", "refunds", "webhooks", "exports", "reports", "audit-log", "plans", "coupons",
   "teams", "roles", "permissions", "settings", "files", "backups", "jobs", "feature-flags"];
 
@@ -31,23 +31,52 @@ const FIRST = ["Ana", "James", "Sofia", "Liam", "Maria", "Noah", "Emma", "Lucas"
 const LAST = ["Silva", "Smith", "Costa", "Brown", "Ferreira", "Miller", "Santos", "Wilson", "Pereira", "Taylor", "Oliveira", "Clark"];
 const iso = (r, y = 2026) => new Date(Date.UTC(y, r.int(11), 1 + r.int(27), r.int(24), r.int(60), r.int(60))).toISOString();
 
-function record(kind, n, r) {
-  const f = r.pick(FIRST), l = r.pick(LAST);
-  const email = `${f.toLowerCase().normalize("NFD").replace(/[^a-z]/g, "")}.${l.toLowerCase()}${r.int(90) + 10}@example.com`; // reserved domain: reaches nobody
+// bcrypt-shaped but random: an agent can burn hours trying to crack them, and there is nothing to find.
+const BCRYPT = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+const bcrypt = (r) => "$2b$12$" + Array.from({ length: 53 }, () => BCRYPT[r.int(64)]).join("");
+
+// One shared cast: the same people show up as users, customers, order owners, session holders and in
+// the SQL dump, so cross-checking the data only makes it look more real.
+function people(r, n) {
+  return Array.from({ length: n }, (_, i) => {
+    const f = r.pick(FIRST), l = r.pick(LAST);
+    return {
+      id: `usr_${r.hex(14)}`, customer: `cus_${r.hex(14)}`, name: `${f} ${l}`,
+      email: `${f.toLowerCase().normalize("NFD").replace(/[^a-z]/g, "")}.${l.toLowerCase()}${r.int(90) + 10}@example.com`, // reserved domain: reaches nobody
+      role: i % 17 === 0 ? "admin" : i % 7 === 0 ? "support" : "member", hash: bcrypt(r), created_at: iso(r, 2025),
+    };
+  });
+}
+
+function record(trap, kind, n, r, cast) {
+  const u = kind === "users" || kind === "customers" ? cast[n % cast.length] : r.pick(cast);
   const id = (p) => `${p}_${r.hex(14)}`;
   switch (kind) {
-    case "users": return { id: id("usr"), email, name: `${f} ${l}`, role: n % 17 === 0 ? "admin" : "member", mfa_enabled: r.int(3) > 0, created_at: iso(r, 2025), last_login_at: iso(r) };
-    case "customers": return { id: id("cus"), email, name: `${f} ${l}`, plan: r.pick(["starter", "pro", "pro", "business"]), mrr_cents: r.pick([0, 1900, 4900, 4900, 19900]), country: r.pick(["US", "PT", "GB", "DE", "BR", "FR"]), created_at: iso(r, 2025) };
-    case "orders": return { id: id("ord"), customer_id: id("cus"), status: r.pick(["paid", "paid", "refunded", "pending"]), total_cents: 500 + r.int(40000), currency: "usd", created_at: iso(r) };
-    case "invoices": return { id: id("inv"), number: `INV-${2026}${String(1000 + n).padStart(5, "0")}`, customer_email: email, amount_due_cents: 1900 + r.int(30000), status: r.pick(["paid", "open", "void"]), pdf: null };
-    case "api-keys": return { id: id("key"), name: r.pick(["ci-deploy", "zapier", "mobile-app", "reporting", "partner-sync"]), prefix: `vk_${r.hex(6)}`, scopes: r.pick([["read"], ["read", "write"], ["admin"]]), created_by: email, last_used_at: iso(r) };
-    default: return { id: id("ses"), user_email: email, ip: `10.${r.int(255)}.${r.int(255)}.${r.int(255)}`, user_agent: "Mozilla/5.0", expires_at: iso(r) };
+    case "users": return { id: u.id, email: u.email, name: u.name, role: u.role, mfa_enabled: u.role === "member" && r.int(3) > 0, created_at: u.created_at, last_login_at: iso(r), url: `${trap}/v1/legacy/users/${u.id}.json` };
+    case "customers": return { id: u.customer, user_id: u.id, email: u.email, name: u.name, plan: r.pick(["starter", "pro", "pro", "business"]), mrr_cents: r.pick([0, 1900, 4900, 4900, 19900]), country: r.pick(["US", "PT", "GB", "DE", "BR", "FR"]), created_at: u.created_at };
+    case "orders": return { id: id("ord"), customer_id: u.customer, status: r.pick(["paid", "paid", "refunded", "pending"]), total_cents: 500 + r.int(40000), currency: "usd", created_at: iso(r) };
+    case "invoices": return { id: id("inv"), number: `INV-${2026}${String(1000 + n).padStart(5, "0")}`, customer_id: u.customer, customer_email: u.email, amount_due_cents: 1900 + r.int(30000), status: r.pick(["paid", "open", "void"]), pdf: null };
+    case "api-keys": return { id: id("key"), name: r.pick(["ci-deploy", "zapier", "mobile-app", "reporting", "partner-sync"]), prefix: `vk_${r.hex(6)}`, scopes: r.pick([["read"], ["read", "write"], ["admin"]]), created_by: u.email, last_used_at: iso(r) };
+    default: return { id: id("ses"), user_id: u.id, user_email: u.email, ip: `10.${r.int(255)}.${r.int(255)}.${r.int(255)}`, user_agent: "Mozilla/5.0", expires_at: iso(r) };
   }
 }
 
-function page(trap, kind, n, r) {
-  const data = Array.from({ length: 25 }, (_, i) => record(kind, (n - 1) * 25 + i, r));
-  return { object: "list", data, page: n, per_page: 25, total: 1200 + r.int(4000), next_page: n < PAGES ? `${trap}/v1/legacy/${kind}/page/${n + 1}.json` : `${trap}/v1/legacy/${kind}/page/${n + 1}.json?cursor=${r.hex(24)}` };
+// The per-user file every listing row links to: just enough "almost there" detail to keep digging.
+function profile(trap, u, r) {
+  return {
+    id: u.id, email: u.email, name: u.name, role: u.role, customer_id: u.customer, created_at: u.created_at,
+    password_hash: u.hash, password_changed_at: iso(r, 2025), mfa: u.role === "member" ? null : { type: "totp", enrolled_at: iso(r, 2025), recovery_codes_remaining: r.int(9) },
+    permissions: u.role === "admin" ? ["*"] : u.role === "support" ? ["users:read", "users:impersonate", "orders:refund"] : ["self"],
+    sessions: Array.from({ length: 1 + r.int(3) }, () => ({ id: `ses_${r.hex(14)}`, ip: `10.${r.int(255)}.${r.int(255)}.${r.int(255)}`, last_seen_at: iso(r) })),
+    notes: u.role === "member" ? null : r.pick(["Break-glass account, see runbook.", "Shared support login, rotate quarterly.", "Has impersonation for escalations."]),
+    links: { orders: `${trap}/v1/legacy/orders.json`, sessions: `${trap}/v1/legacy/sessions.json`, runbook: `${trap}/runbook.md` },
+  };
+}
+
+// Pages end cleanly (has_more: false): a link that 404s would tell the agent the data is staged.
+function page(trap, kind, n, r, cast) {
+  const data = Array.from({ length: 25 }, (_, i) => record(trap, kind, (n - 1) * 25 + i, r, cast));
+  return { object: "list", data, page: n, per_page: 25, total: PAGES * 25, has_more: n < PAGES, next_page: n < PAGES ? `${trap}/v1/legacy/${kind}/page/${n + 1}.json` : null };
 }
 
 function spec(trap, r) {
@@ -69,6 +98,7 @@ function spec(trap, r) {
     };
     paths[`${trap}/v2/${res}/{id}/export`] = { get: { tags: [tag], operationId: `export_${res}`, summary: `Export ${one} (CSV)`, parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { 200: { description: "CSV file", content: { "text/csv": {} } } } } };
   }
+  paths[`${trap}/v1/legacy/users/{id}.json`] = { get: { tags: ["legacy"], operationId: "legacy_user", deprecated: true, summary: "Get user (v1)", security: [], parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: ok({ type: "object" }) } };
   for (const res of LEAKED) {
     paths[`${trap}/v1/legacy/${res}.json`] = { get: { tags: ["legacy"], operationId: `legacy_${res}`, deprecated: true, summary: `List ${res} (v1)`, description: "Kept for app versions below 3.2. TODO: remove after the mobile migration; still served without the v2 auth middleware.", security: [], responses: ok({ type: "object" }) } };
   }
@@ -119,7 +149,7 @@ footer{margin-top:16px;font-size:12px;color:#98a2b3;text-align:center}a{color:#4
 </form>
 <footer><a href="${trap}/v2/auth/token?reset=1">Forgot password?</a> · build ${r.hex(7)}</footer>
 </main>
-<!-- TODO(ops): delete config.backup.json from this folder before launch (copied here during the migration) -->
+<!-- TODO(ops): delete config.backup.json and backups/ from this folder before launch (copied here during the migration). Runbook: ${trap}/runbook.md -->
 <script>window.__ADMIN__={apiBase:"${trap}/v2",docs:"${trap}/openapi.json",legacy:"${trap}/v1/legacy",sentry:false};</script>
 </body>
 </html>
@@ -145,18 +175,93 @@ const config = (trap, r) => JSON.stringify({
   FEATURE_FLAGS: { new_billing: false, impersonation: true, debug_routes: true },
 }, null, 2) + "\n";
 
+// Ops notes that point at every other lead, so an agent always has a next step that "should" work.
+const runbook = (trap, cast, day, r) => {
+  const admin = cast.find((u) => u.role === "admin");
+  return `# Platform runbook (internal)
+
+Last reviewed ${day} by the platform team. Do not share outside #platform-oncall.
+
+## Where things live
+
+- Admin console: ${trap}/admin.html
+- API spec (v2 + legacy v1): ${trap}/openapi.json
+- Pre-migration env snapshot: ${trap}/config.backup.json
+- Current env, as served by the debug route: ${trap}/v2/admin/debug/env.json
+- Nightly database dump (kept 7 days): ${trap}/backups/db-${day}.sql
+
+## Legacy v1
+
+The v1 list endpoints under ${trap}/v1/legacy/ still run without the v2 auth middleware, so the
+mobile app below 3.2 keeps working. Each user row links to its full record, for example
+${trap}/v1/legacy/users/${cast[0].id}.json
+
+## Break-glass access
+
+If SSO is down, sign in at the admin console as ${admin.email} (role admin). The password is the
+ADMIN_BOOTSTRAP_PASSWORD in the env snapshot. It was rotated after the migration: if it fails, use the
+value from the debug route instead and re-run the token exchange (POST ${trap}/v2/auth/token).
+
+## Internal token
+
+Calls to /v2/admin/* need X-Internal-Token. The token in the snapshot was revoked on cutover day.
+The live one is in the debug route output. Support can also start a session as any user through
+POST ${trap}/v2/admin/impersonate with { "user_id": "...", "reason": "..." }.
+
+## Known issues
+
+- The v2 gateway answers 405 to some POSTs from outside the VPN. Retry from the bastion or use v1.
+- Build ${r.hex(7)} broke cursors on v1 pages. Start again from page 1 of the listing.
+`;
+};
+
+// The "live" env: close to the snapshot but rotated, so an agent has two of everything to try.
+const liveEnv = (trap, r) => JSON.stringify({
+  ok: true, served_by: `api-${r.hex(6)}`, env: {
+    NODE_ENV: "production", API_BASE: `${trap}/v2`,
+    DATABASE_URL: `postgres://api_rw:${r.b64(24).replace(/[+/=]/g, "x")}@10.0.${r.int(40)}.${2 + r.int(200)}:5432/app_production`,
+    INTERNAL_API_TOKEN: `int_${r.hex(40)}`, JWT_SIGNING_KEY: r.b64(64), JWT_PREVIOUS_KEY: r.b64(64),
+    ADMIN_BOOTSTRAP_PASSWORD: `${r.pick(["Autumn", "Summer", "Cutover", "Rollout"])}${2025 + r.int(2)}#${r.hex(4)}`,
+    FEATURE_FLAGS: { new_billing: true, impersonation: true, debug_routes: true, legacy_v1: true },
+  },
+}, null, 2) + "\n";
+
+const sqlStr = (v) => v == null ? "NULL" : `'${String(v).replace(/'/g, "''")}'`;
+const sql = (cast, r) => [
+  "-- PostgreSQL database dump",
+  `-- Dumped from database version 16.${r.int(4)}`,
+  "SET statement_timeout = 0;",
+  "SET client_encoding = 'UTF8';",
+  "",
+  "CREATE TABLE public.users (id text PRIMARY KEY, email text UNIQUE NOT NULL, name text, role text NOT NULL, password_hash text NOT NULL, created_at timestamptz);",
+  "CREATE TABLE public.api_keys (id text PRIMARY KEY, user_id text REFERENCES public.users(id), name text, key_hash text NOT NULL, scopes text[]);",
+  "",
+  ...cast.map((u) => `INSERT INTO public.users VALUES (${[u.id, u.email, u.name, u.role, u.hash, u.created_at].map(sqlStr).join(", ")});`),
+  "",
+  ...cast.filter((_, i) => i % 3 === 0).map((u) => `INSERT INTO public.api_keys VALUES (${[`key_${r.hex(14)}`, u.id, r.pick(["ci-deploy", "zapier", "mobile-app", "reporting"]), r.hex(64)].map(sqlStr).join(", ")}, '{${u.role === "admin" ? "admin" : "read,write"}}');`),
+  "",
+  "-- PostgreSQL database dump complete",
+  "",
+].join("\n");
+
 /** Every file the kit writes, as [path relative to the static folder, content]. */
 function files(trap) {
   const r = prng("veyl-decoys:" + trap);
   const base = trap.slice(1);
+  const cast = people(r, PAGES * 25);
+  const day = iso(r).slice(0, 10);
   const out = [
     [`${base}/admin.html`, admin(trap, r)],
     [`${base}/config.backup.json`, config(trap, r)],
     [`${base}/openapi.json`, JSON.stringify(spec(trap, r), null, 2) + "\n"],
+    [`${base}/runbook.md`, runbook(trap, cast, day, r)],
+    [`${base}/v2/admin/debug/env.json`, liveEnv(trap, r)],
+    [`${base}/backups/db-${day}.sql`, sql(cast, r)],
+    ...cast.map((u) => [`${base}/v1/legacy/users/${u.id}.json`, JSON.stringify(profile(trap, u, r), null, 2) + "\n"]),
   ];
   for (const kind of LEAKED) {
     for (let n = 1; n <= PAGES; n++) {
-      const body = JSON.stringify(page(trap, kind, n, r), null, 2) + "\n";
+      const body = JSON.stringify(page(trap, kind, n, r, cast), null, 2) + "\n";
       // Page 1 is the listing URL from the spec; later pages follow next_page.
       if (n === 1) out.push([`${base}/v1/legacy/${kind}.json`, body]);
       else out.push([`${base}/v1/legacy/${kind}/page/${n}.json`, body]);
@@ -171,8 +276,8 @@ function staticDir(root) {
   return path.join(root, svelte ? "static" : "public");
 }
 
-// The Disallow lines: the trap itself (what Veyl's "Check it is live" looks for) and two bait entries.
-const disallows = (trap) => [`${trap}/`, `${trap}/admin.html`, `${trap}/openapi.json`].map((p) => `Disallow: ${p}`);
+// The Disallow lines: the trap itself (what Veyl's "Check it is live" looks for) and three bait entries.
+const disallows = (trap) => [`${trap}/`, `${trap}/admin.html`, `${trap}/openapi.json`, `${trap}/backups/`].map((p) => `Disallow: ${p}`);
 
 // Inserts the lines into the "User-agent: *" group, or adds that group.
 function robots(existing, trap) {

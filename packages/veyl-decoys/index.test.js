@@ -66,3 +66,17 @@ test("SvelteKit uses static/", () => {
   install(root, trap, quiet);
   assert.ok(fs.existsSync(path.join(root, "static", "robots.txt")));
 });
+
+test("no dead ends: every file the trail names exists, and the data agrees with itself", () => {
+  const all = files(trap);
+  const have = new Set(all.map(([rel]) => "/" + rel));
+  const text = all.map(([, b]) => b).join("\n");
+  const named = (text.match(/\/internal-api-[0-9a-z/._-]*\.(json|md|sql|html)/g) || []);
+  assert.ok(named.length > 500);
+  for (const p of named) assert.ok(have.has(p), `dead link ${p}`);
+  const users = JSON.parse(all.find(([rel]) => rel.endsWith("/v1/legacy/users.json"))[1]).data;
+  const dump = all.find(([rel]) => rel.endsWith(".sql"))[1];
+  assert.ok(users.every((u) => dump.includes(`'${u.id}', '${u.email}'`)), "listing and SQL dump name the same people");
+  const bytes = all.reduce((n, [, b]) => n + Buffer.byteLength(b), 0);
+  assert.ok(bytes < 1.5e6, `kit stays small to serve: ${bytes} bytes`);
+});

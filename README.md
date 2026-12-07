@@ -102,7 +102,7 @@ Your firewall saw seven unrelated requests. Veyl saw one agent working through a
 npx veyl-decoys /internal-api-xxxxxxxxxx   # the exact command is in your dashboard
 ```
 
-One command adds a fake internal API to your site: a staff login page, a "leaked" config backup, an API spec with about 150 internal calls and pages of fake customer records. It is about 30 static files, and nothing runs on your site. The path is secret and appears only as a `Disallow` line in `robots.txt`.
+One command adds a fake internal API to your site: a staff login page, a "leaked" config backup, an API spec with about 150 internal calls and pages of fake customer records. It is about 250 static files (650 KB): an ops runbook, two env dumps, a database dump and 200 fake users that agree with each other everywhere, with no dead links. Nothing runs on your site. The path is secret and appears only as a `Disallow` line in `robots.txt`.
 
 Google and honest AI crawlers obey `Disallow`, so they never go there. Attack bots and AI agents read `robots.txt` precisely to find hidden paths, and then spend their time on fake data. Every request under that path is an attacker announcing itself. The fake values unlock nothing.
 

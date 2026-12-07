@@ -96,7 +96,7 @@ export function OffPath() {
 
 export function Honeypots() {
   return (
-    <Section id="honeypots" eyebrow="Honeypots" title={<>Let attackers <span className="text-veyl">trap themselves.</span></>} lead="One command adds a fake internal API to your site: a staff login, a leaked config backup, pages of fake customer records. About 30 static files. Nothing runs, and the fake values unlock nothing.">
+    <Section id="honeypots" eyebrow="Honeypots" title={<>Let attackers <span className="text-veyl">trap themselves.</span></>} lead="One command adds a fake internal API to your site: a staff login, a leaked config backup, pages of fake customer records. A runbook, env dumps, a database dump and 200 fake users that all agree, with no dead ends. Static files: nothing runs, and nothing unlocks anything.">
       <div className="stagger grid gap-4 lg:grid-cols-[1fr_1.1fr]">
         <Glass className="overflow-hidden">
           <div className="flex items-center gap-2 border-b border-line px-4 py-2.5 text-[12px] text-fg-3"><span className="size-2 rounded-full bg-line-2" /><span className="size-2 rounded-full bg-line-2" /><span className="size-2 rounded-full bg-line-2" /><span className="ml-2 font-mono">terminal</span></div>
