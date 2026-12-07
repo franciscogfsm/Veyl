@@ -18,7 +18,7 @@ func TestPayloadPattern(t *testing.T) {
 		`"><img src=x onerror=alert(1)>`, "javascript:alert(document.domain)", "{{7*7}}", "${7*7}", "<%= 7*7 %>",
 		"http://169.254.169.254/latest/meta-data/", "http://metadata.google.internal/computeMetadata/v1/",
 		"file:///etc/passwd", "php://filter/convert.base64-encode/resource=index.php", "gopher://127.0.0.1:6379/_",
-		"../../../../etc/passwd", "/proc/self/environ",
+		"../../../../etc/passwd", "/proc/self/environ", `<script src=//x.y/a.js>`, `..\..\windows\win.ini`,
 	}
 	for _, a := range attacks {
 		if !re.MatchString(a) {
@@ -29,7 +29,7 @@ func TestPayloadPattern(t *testing.T) {
 		"running shoes", "how to select a laptop", "union square cafe", "rock 'n' roll", "o'reilly books",
 		"https://example.com/blog/post-1", "/dashboard/settings", "page 2", "price>=10", "C++ templates",
 		"1", "42", "summer-sale", "user@example.com", "a=b&c=d", "the or and the and", "100% cotton",
-		"https://cdn.example.com/file.pdf", "{\"a\":1}", "javascript tutorial",
+		"https://cdn.example.com/file.pdf", "{\"a\":1}", "javascript tutorial", "../docs", "<script> tag in next.js",
 	}
 	for _, b := range benign {
 		if re.MatchString(b) {

@@ -1,0 +1,12 @@
+{
+  "name": "veyl-decoys",
+  "version": "0.1.0",
+  "description": "Add Veyl decoys to your site: fake internal API files that only attack bots and AI pentest agents find.",
+  "license": "MIT",
+  "bin": { "veyl-decoys": "index.js" },
+  "main": "index.js",
+  "files": ["index.js", "README.md"],
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test" },
+  "repository": { "type": "git", "url": "https://github.com/franciscogfsm/Veyl" }
+}

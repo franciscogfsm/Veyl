@@ -19,4 +19,7 @@ npx eslint src
 npm run build
 cd ..
 
+echo "== decoys"
+(cd packages/veyl-decoys && node --test)
+
 echo "all checks passed"

@@ -79,7 +79,15 @@ export function activitySeries(snapshots: Snapshot[], feed: Observation[], now: 
   return { labels, mitigated, observed };
 }
 
-/** The robots.txt decoy: one line the owner pastes, a path only reconnaissance follows. */
+/** Decoys: a fake internal API under the project's secret trap path, installed with one command. */
+const TRAIL = [
+  ["robots.txt", "lists a hidden folder as off limits"],
+  ["admin.html", "a staff login page, with a comment about a leftover backup"],
+  ["config.backup.json", "fake database passwords and an internal token"],
+  ["openapi.json", "nearly 150 internal API calls, some marked “no auth”"],
+  ["/v1/legacy/users.json", "pages of fake customer records that keep paging on"],
+] as const;
+
 export function TrapCard({ path, installed, projectId }: { path: string; installed: boolean; projectId: string }) {
   const toast = useToast();
   const [site, setSite] = useState("");
@@ -95,32 +103,73 @@ export function TrapCard({ path, installed, projectId }: { path: string; install
       setBusy(false);
     }
   };
-  const line = `Disallow: ${path}`;
-  const copy = () => navigator.clipboard?.writeText(line).then(() => toast({ title: "Copied", body: "Paste it into robots.txt under User-agent: *", tone: "success" }), () => toast({ title: "Copy failed", body: "Your browser blocked clipboard access. Select the line instead.", tone: "warning" }));
+  const cmd = `npx veyl-decoys ${path}`;
+  const line = `Disallow: ${path}/`;
+  const copy = (text: string, body: string) => navigator.clipboard?.writeText(text).then(() => toast({ title: "Copied", body, tone: "success" }), () => toast({ title: "Copy failed", body: "Your browser blocked clipboard access. Select the text instead.", tone: "warning" }));
+  const step = "flex size-5 shrink-0 items-center justify-center rounded-full bg-veyl/15 text-[11px] font-semibold text-veyl tabular";
   return (
     <Glass className="p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="flex items-center gap-2 text-[14px] font-medium"><Crosshair className="size-4 text-veyl" /> Robots.txt trap</p>
-        <Badge tone="outline">optional · one line</Badge>
+        <p className="flex items-center gap-2 text-[14px] font-medium"><Crosshair className="size-4 text-veyl" /> Decoys for attack bots and AI agents</p>
+        <Badge tone="outline">optional · one command</Badge>
       </div>
       <p className="mt-1.5 max-w-2xl text-[12.5px] leading-relaxed text-fg-3">
-        Add this line to your site&apos;s <span className="font-mono">robots.txt</span>, under <span className="font-mono">User-agent: *</span>. Google and honest AI crawlers obey it and never go there. Scanners and AI attack agents read robots.txt to find hidden paths, and a log-only rule catches every one that follows it. The path is unique to this project and nothing links to it.
+        A fake internal API hidden on your site. Real visitors never see it, and Google and honest AI crawlers are told to stay out. Attack bots and AI pentest agents go looking for exactly this, so they follow the trail, waste their time on fake data, and Veyl catches every request they make.
       </p>
-      <div className="mt-3 flex items-center gap-2 rounded-xl p-1.5 pl-3 ring-1 ring-line-2">
-        <code className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-fg select-all">{line}</code>
-        <Button size="sm" onClick={copy}><Copy className="size-3.5" /> Copy</Button>
-      </div>
-      {!installed && <p className="mt-2 text-[12px] text-fg-3">The trap rule is not in your firewall yet: press Reconcile on the sensor rules to add it.</p>}
-      <form onSubmit={(e) => { e.preventDefault(); void check(); }} className="mt-3 flex flex-wrap items-center gap-2">
-        <input value={site} onChange={(e) => { setSite(e.target.value); setArmed(undefined); }} required placeholder="yoursite.com" aria-label="Your site's domain" className="h-8 w-48 rounded-[10px] bg-transparent px-3 text-[12.5px] ring-1 ring-line-2 outline-none focus:ring-steel" />
-        <Button size="sm" type="submit" disabled={busy || !site}>{busy ? "Checking…" : "Check it is live"}</Button>
-        {armed === true && (
-          <motion.span initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-veyl">
-            <Check className="size-3.5" /> {installed ? "Armed. Veyl is watching the decoy." : "Line found. Reconcile to arm it."}
-          </motion.span>
-        )}
-        {armed === false && <span className="text-[12.5px] text-fg-3">Not in robots.txt yet. Deploy the change, then check again.</span>}
-      </form>
+
+      <ol className="mt-4 grid gap-3 text-[12.5px]">
+        <li className="flex gap-3">
+          <span className={step}>1</span>
+          <div className="min-w-0 flex-1">
+            <p className="text-fg">In your site&apos;s project folder, run:</p>
+            <div className="mt-1.5 flex items-center gap-2 rounded-xl p-1.5 pl-3 ring-1 ring-line-2">
+              <code className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-fg select-all">{cmd}</code>
+              <Button size="sm" onClick={() => copy(cmd, "Run it in your project folder, then deploy.")}><Copy className="size-3.5" /> Copy</Button>
+            </div>
+            <p className="mt-1.5 text-fg-3">
+              It adds static files to <span className="font-mono">public/</span> and three lines to <span className="font-mono">robots.txt</span>. Nothing runs on your site. No Node? Add just{" "}
+              <button type="button" onClick={() => copy(line, "Paste it into robots.txt under User-agent: *")} className="font-mono text-fg-2 underline decoration-line-2 underline-offset-2 hover:text-fg">{line}</button>{" "}
+              under <span className="font-mono">User-agent: *</span> instead.
+            </p>
+          </div>
+        </li>
+        <li className="flex gap-3">
+          <span className={step}>2</span>
+          <p className="text-fg">Deploy your site as usual.</p>
+        </li>
+        <li className="flex gap-3">
+          <span className={step}>3</span>
+          <div className="min-w-0 flex-1">
+            <p className="text-fg">Check it is live:</p>
+            <form onSubmit={(e) => { e.preventDefault(); void check(); }} className="mt-1.5 flex flex-wrap items-center gap-2">
+              <input id="decoy-site" value={site} onChange={(e) => { setSite(e.target.value); setArmed(undefined); }} required placeholder="yoursite.com" aria-label="Your site's domain" className="h-8 w-48 rounded-[10px] bg-transparent px-3 text-[12.5px] ring-1 ring-line-2 outline-none focus:ring-steel" />
+              <Button size="sm" type="submit" disabled={busy || !site}>{busy ? "Checking…" : "Check it is live"}</Button>
+              {armed === true && (
+                <motion.span initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-veyl">
+                  <Check className="size-3.5" /> {installed ? "Armed. Veyl is watching the decoys." : "Found. Press Reconcile on the sensor rules to arm it."}
+                </motion.span>
+              )}
+              {armed === false && <span className="text-[12.5px] text-fg-3">Not in robots.txt yet. Deploy the change, then check again.</span>}
+            </form>
+            {!installed && <p className="mt-1.5 text-fg-3">The decoy rule is not in your firewall yet: press Reconcile on the sensor rules to add it.</p>}
+          </div>
+        </li>
+      </ol>
+
+      <details className="mt-4 rounded-xl ring-1 ring-line">
+        <summary className="cursor-pointer px-3 py-2 text-[12.5px] text-fg-2 hover:text-fg">How it works: the trail an attacker follows</summary>
+        <ol className="grid gap-1.5 px-3 pb-3 text-[12.5px]">
+          {TRAIL.map(([file, what], i) => (
+            <li key={file} className="flex gap-2">
+              <span className="w-4 shrink-0 text-right text-fg-3 tabular">{i + 1}.</span>
+              <span><span className="font-mono text-fg">{file}</span> <span className="text-fg-3">{what}</span></span>
+            </li>
+          ))}
+          <li className="mt-1.5 text-fg-3">
+            Every file and every link stays under <span className="font-mono text-fg-2">{path}</span>, a path unique to this project that nothing on your site links to. A log-only firewall rule records every request there. An attacker who also probes anything else on your site is flagged high and, in Protection mode, blocked. Verified crawlers are never blocked. The fake values unlock nothing, the emails use example.com, and nothing looks like a real provider&apos;s key, so secret scanners stay quiet.
+          </li>
+        </ol>
+      </details>
     </Glass>
   );
 }

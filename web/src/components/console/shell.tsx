@@ -192,16 +192,16 @@ export function Shell({ children }: { children: ReactNode }) {
               <span className="size-1 rounded-full bg-steel" /> Synthetic telemetry · real engine output
             </span>
           )}
-          <div className="ml-auto flex items-center gap-1.5">
-            <button onClick={() => setPalette(true)} aria-label="Search console" className="flex h-8 items-center gap-2 rounded-lg border border-line bg-[var(--workspace-surface)] px-2.5 text-[12.5px] text-fg-3 transition-colors hover:border-line-2 hover:text-fg-2 sm:w-36">
+          <div className="ml-auto flex items-center gap-1.5 sm:min-w-56 sm:max-w-xl sm:flex-1">
+            <button onClick={() => setPalette(true)} aria-label="Search console" className="flex h-8 items-center gap-2 rounded-lg border border-line bg-[var(--workspace-surface)] px-2.5 text-[12.5px] text-fg-3 transition-colors hover:border-line-2 hover:text-fg-2 sm:flex-1">
               <Search className="size-3.5 shrink-0" /> <span className="hidden sm:inline">Search</span> <span className="ml-auto hidden sm:inline-flex"><Kbd>⌘K</Kbd></span>
             </button>
-            <button onClick={toggle} className="grid size-8 place-items-center rounded-[9px] text-fg-3 hover:text-fg" aria-label="Toggle light and dark theme">
+            <button onClick={toggle} className="grid size-8 shrink-0 place-items-center rounded-[9px] text-fg-3 hover:text-fg" aria-label="Toggle light and dark theme">
               <Sun className="hidden size-4 dark:block" />
               <Moon className="size-4 dark:hidden" />
             </button>
             {c.kind === "live" && (
-              <button onClick={async () => { await signOut(); router.replace("/login"); }} className="h-8 rounded-[9px] px-2.5 text-[12.5px] text-fg-3 hover:text-fg">Sign out</button>
+              <button onClick={async () => { await signOut(); router.replace("/login"); }} className="h-8 shrink-0 rounded-[9px] px-2.5 text-[12.5px] whitespace-nowrap text-fg-3 hover:text-fg">Sign out</button>
             )}
           </div>
         </header>
@@ -333,15 +333,17 @@ function Palette({ open, onClose, toggleTheme }: { open: boolean; onClose: () =>
   return (
     <AnimatePresence>
       {open && (
-        <motion.div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/30 px-4 pt-[14vh] backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-          <motion.div initial={{ opacity: 0, scale: 0.97, y: -8 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98 }} transition={{ type: "spring", stiffness: 500, damping: 36 }} className="glass glass-strong w-full max-w-[560px] overflow-hidden" onClick={(e) => e.stopPropagation()}>
-            <Command label="Command palette" loop onKeyDown={(e) => e.key === "Escape" && onClose()}>
-              <div className="flex items-center gap-2 border-b border-line px-4">
-                <Search className="size-4 text-fg-3" />
-                <Command.Input autoFocus placeholder="Jump to a screen, incident or action…" className="h-12 flex-1 bg-transparent text-[14px] outline-none placeholder:text-fg-3" />
-                <button onClick={onClose} aria-label="Close"><X className="size-4 text-fg-3" /></button>
+        <motion.div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/30 px-4 pt-[8dvh] backdrop-blur-[2px] sm:pt-[14dvh]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
+          <motion.div initial={{ opacity: 0, scale: 0.97, y: -8 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98 }} transition={{ type: "spring", stiffness: 500, damping: 36 }} className="w-full max-w-[560px] overflow-hidden rounded-2xl border border-line-2 bg-[var(--workspace-surface)] shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <Command label="Command palette" loop className="flex max-h-[80dvh] flex-col" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+              <div className="flex shrink-0 items-center gap-2 border-b border-line p-2.5">
+                <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-line px-2.5 focus-within:border-steel">
+                  <Search aria-hidden="true" className="size-4 shrink-0 text-fg-3" />
+                  <Command.Input autoFocus placeholder="Jump to a screen, incident or action…" className="h-9 min-w-0 flex-1 bg-transparent text-[14px] text-fg placeholder:text-fg-3 focus-visible:outline-hidden!" />
+                </div>
+                <button type="button" onClick={onClose} aria-label="Close" className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-fg-3 hover:bg-accent-soft hover:text-fg"><X aria-hidden="true" className="size-4" /></button>
               </div>
-              <Command.List className="max-h-[360px] overflow-y-auto p-2 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:tracking-[0.14em] [&_[cmdk-group-heading]]:text-fg-3 [&_[cmdk-group-heading]]:uppercase">
+              <Command.List className="min-h-0 max-h-[360px] overflow-y-auto overscroll-contain p-2 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:tracking-[0.14em] [&_[cmdk-group-heading]]:text-fg-3 [&_[cmdk-group-heading]]:uppercase">
                 <Command.Empty className="px-3 py-6 text-center text-[13px] text-fg-3">No results.</Command.Empty>
                 <Command.Group heading="Navigate">
                   {ALL_TABS.map((it) => (

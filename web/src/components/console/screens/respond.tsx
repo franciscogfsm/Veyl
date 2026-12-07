@@ -211,7 +211,7 @@ export function Policies() {
       <Glass className="divide-y divide-line">
         <SetupRow ok={allSensors} title="Sensors" body={allSensors ? `All ${sensors} installed in your Vercel firewall. They only log, never block.` : canWrite ? `${sensors} of ${c.sensorRules.length} installed.` : "Not installed. Connect with write access to add them."} action={canWrite && !allSensors && <Button size="sm" variant="primary" onClick={() => c.actions.installSensors()}>Install</Button>} />
         <SetupRow ok={drain} title="Log Drain" body={drain ? "Streaming every request to Veyl in real time." : "Off. Without it Veyl misses most of what the sensors catch. Turn it on from the Overview."} />
-        <SetupRow ok={!!h?.sensorRules?.includes("trap")} optional title="Robots.txt trap" body="Optional: one line in your robots.txt catches scanners and AI agents that read it. Open Advanced below to copy it." />
+        <SetupRow ok={!!h?.sensorRules?.includes("trap")} optional title="Decoys" body="Optional: one command adds a fake internal API that only attack bots and AI agents go looking for. Open Advanced below to set it up." />
       </Glass>
       <details className="mt-4 rounded-2xl ring-1 ring-line">
         <summary className="cursor-pointer px-4 py-3 text-[13px] text-fg-3 hover:text-fg">Advanced: the rules in your Vercel firewall</summary>
