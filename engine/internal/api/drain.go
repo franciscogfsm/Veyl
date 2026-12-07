@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha1"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -30,6 +31,7 @@ func (s *Server) drainIngest(w http.ResponseWriter, r *http.Request) {
 	m := hmac.New(sha1.New, []byte(s.drainSecret(id)))
 	m.Write(body)
 	if !hmac.Equal([]byte(hex.EncodeToString(m.Sum(nil))), []byte(strings.ToLower(r.Header.Get("X-Vercel-Signature")))) {
+		s.Log.Warn("drain delivery rejected: signature mismatch", "project", truncate(id, 40), "bytes", len(body))
 		writeErr(w, 403, "invalid signature")
 		return
 	}
@@ -125,4 +127,28 @@ func removeDrains(ctx context.Context, cl *vercel.Client, id string) (int, error
 		}
 	}
 	return n, nil
+}
+
+// testDrain has Vercel send a signed sample delivery now, so the dashboard can show it arrive.
+func (s *Server) testDrain(w http.ResponseWriter, r *http.Request, p principal) {
+	rec, _, ok := s.project(w, r, p)
+	if !ok {
+		return
+	}
+	cl := s.Eng.WriteClient(rec.ID)
+	if cl == nil {
+		writeErr(w, 403, "Veyl has no write access to this project.")
+		return
+	}
+	delivered, status, err := cl.TestDrain(r.Context(), s.publicURL(r)+engine.DrainPath+rec.ID, s.drainSecret(rec.ID))
+	if err != nil {
+		code, msg := drainErr(err)
+		writeErr(w, code, msg)
+		return
+	}
+	if !delivered {
+		writeErr(w, 502, fmt.Sprintf("Vercel could not deliver to Veyl (the engine answered %d). Check that the VM is running and reachable on port 443.", status))
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"delivered": true})
 }

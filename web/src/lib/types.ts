@@ -19,6 +19,25 @@ export interface Observation {
   count: number;
   start: string;
   end: string;
+  // Log Drain only, firewall-tagged requests only. Path never includes the query string.
+  method?: string;
+  path?: string;
+  status?: number;
+  userAgent?: string;
+  ja4?: string;
+}
+
+/** A firewall-tagged request seen through the Log Drain. */
+export interface RequestSample {
+  at: string;
+  method: string;
+  path: string;
+  status?: number;
+  userAgent?: string;
+  ja4?: string;
+  family?: string;
+  outcome: Outcome;
+  count: number;
 }
 
 export interface Signal {
@@ -74,6 +93,7 @@ export interface Incident {
   uncertainty: string[];
   coverage: { sensorsInstalled: boolean; families: string[] | null; missing: string[] | null; note: string };
   timeline?: TimelineEntry[];
+  requests?: RequestSample[];
   label?: Label;
   shadow?: ShadowDecision;
   status: "open" | "closed";

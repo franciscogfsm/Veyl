@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AreaChart, Bar, DeltaFlow, Legend } from "@/components/charts/charts";
 import { ConfBadge, DeltaBadge, Loading, PageHeader, TextLink, activitySeries } from "@/components/console/common";
 import { DrainCard } from "@/components/console/drain";
+import { ExposedAlert, exposedFrom } from "@/components/console/requests";
 import { Badge, Button, ButtonLink, Glass, Panel, Stat } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
 import { ago, dur, fam, n } from "@/lib/format";
@@ -44,9 +45,10 @@ export function Overview() {
   }
   const s = activitySeries(c.snapshots, c.feed, c.now);
   const { total, flows } = deltaFlows(d);
-  const top = c.incidents.filter((i) => i.confidence !== "none").slice(0, 6);
+  const top = c.incidents.filter((i) => i.confidence !== "none").slice(0, 5);
   const replay = c.incidents.find((i) => i.confidence === "high" && i.delta === "partially_mitigated") ?? c.incidents.find((i) => i.confidence === "high");
   const h = c.health;
+  const exposed = exposedFrom(c.feed, c.incidents.flatMap((i) => i.requests ?? []));
   return (
     <>
       <PageHeader
@@ -57,42 +59,26 @@ export function Overview() {
           {replay && <ButtonLink href={`${c.base}/replay/${replay.id}`} variant="primary"><Play className="size-3.5" /> Replay latest attack</ButtonLink>}
         </>}
       />
+      {exposed.length > 0 && <div className="mb-4"><ExposedAlert items={exposed} /></div>}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Glass className="p-4 sm:p-5"><Stat label="Missed by your firewall" value={Math.max(0, d.additionalIncidents)} tone="veyl" hint="Medium or high confidence, allowed through at least in part" /></Glass>
         <Glass className="p-4 sm:p-5"><Stat label="Requests mitigated by Vercel" value={d.firewall.systemMitigated + d.firewall.customerMitigated} tone="vercel" hint="Native rules and system protection. Never counted as Veyl's." /></Glass>
         <Glass className="p-4 sm:p-5"><Stat label="Shadow decisions" value={d.shadowWouldMitigate} hint={`≥ ${n(d.shadowAllowedAfter)} matched requests allowed after Veyl would have blocked`} /></Glass>
         <Glass className="p-4 sm:p-5"><Stat label="Open incidents" value={c.incidents.filter((i) => i.status === "open").length} hint={`${c.incidents.filter((i) => i.confidence === "high").length} high confidence`} /></Glass>
       </div>
-      <div className="mt-4"><DrainCard /></div>
-      <div className="mt-4 grid gap-4 xl:grid-cols-[1.35fr_1fr]">
-        <Panel title="Protection Delta" sub="Suspicious sources, by what actually happened to them" action={<TextLink href={c.base + "/delta"}>Details</TextLink>}>
-          <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={200} />
+      <div className="mt-4 grid gap-4 xl:grid-cols-12">
+        <Panel className="xl:col-span-5" title="Protection Delta" sub="Suspicious sources, by what happened to them" action={<TextLink href={c.base + "/delta"}>Details</TextLink>}>
+          <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={180} />
         </Panel>
-        <Panel title="Activity" sub="Requests per minute that matched a firewall rule or a Veyl sensor" action={<Legend items={[{ label: "Mitigated by Vercel", color: "var(--data-vercel)" }, { label: "Allowed, observed by sensors", color: "var(--data-veyl)" }]} />}>
+        <Panel className="xl:col-span-4" title="Activity" sub="Matched requests per minute" action={<Legend items={[{ label: "Mitigated by Vercel", color: "var(--data-vercel)" }, { label: "Observed by sensors", color: "var(--data-veyl)" }]} />}>
           {s.labels.length > 1 ? (
-            <AreaChart labels={s.labels} series={[{ key: "m", label: "Mitigated", color: "var(--data-vercel)", values: s.mitigated }, { key: "o", label: "Observed", color: "var(--data-veyl)", values: s.observed }]} height={200} />
+            <AreaChart labels={s.labels} series={[{ key: "m", label: "Mitigated", color: "var(--data-vercel)", values: s.mitigated }, { key: "o", label: "Observed", color: "var(--data-veyl)", values: s.observed }]} height={180} />
           ) : (
-            <p className="py-16 text-center text-[13px] text-fg-3">Waiting for the first telemetry window. Vercel publishes it about a minute after the requests.</p>
+            <p className="py-14 text-center text-[13px] text-fg-3">Waiting for the first telemetry window. Vercel publishes it about a minute after the requests.</p>
           )}
         </Panel>
-      </div>
-      <div className="mt-4 grid gap-4 xl:grid-cols-[1.35fr_1fr]">
-        <Panel title="Incidents" sub="Deduplicated per source, explained, never auto-blocked in Shadow Mode" action={<TextLink href={c.base + "/incidents"}>All incidents</TextLink>}>
-          {top.length === 0 && <p className="py-10 text-center text-[13px] leading-relaxed text-fg-3">No suspicious sources yet. When Veyl finds one, it appears here with the evidence and the reason.</p>}
-          <ul className="-mx-2 divide-y divide-line">
-            {top.map((i) => (
-              <li key={i.id}>
-                <Link href={`${c.base}/incidents/${i.id}`} className="group flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-accent-soft">
-                  <ConfBadge c={i.confidence} />
-                  <span className="hidden w-28 shrink-0 font-mono text-[12px] text-fg-2 sm:block">{i.source}</span>
-                  <span className="min-w-0 flex-1 truncate text-[13px] text-fg-2">{i.summary}</span>
-                  <span className="hidden md:block"><DeltaBadge d={i.delta} /></span>
-                  <ArrowUpRight className="size-3.5 text-fg-3 opacity-0 transition-opacity group-hover:opacity-100" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Panel>
+        <div className="grid content-start gap-4 md:grid-cols-2 xl:col-span-3 xl:row-span-2 xl:grid-cols-1">
+          <DrainCard />
         <Panel title="Coverage" sub="What Veyl can and cannot see on this project">
           <div className="space-y-4 text-[13px]">
             <div>
@@ -110,9 +96,26 @@ export function Overview() {
               {c.trap && c.project.write_connection_id && <TextLink href={c.base + "/policies"}>Set up the robots.txt trap</TextLink>}
             </div>
             <p className="text-[12px] leading-relaxed text-fg-3">{h?.drain?.status === "enabled"
-              ? "Veyl keeps only the IP, host, time and matched rule of each request in the Log Drain. It drops paths, messages, headers and bodies, and it is not in your request path."
+              ? "From the Log Drain, Veyl keeps only requests a firewall rule matched: IP, time, method, path without the query string, status and user agent. All other requests, messages, headers and bodies are dropped. Veyl is not in your request path."
               : "Veyl reads policy-level aggregates from the Vercel Firewall API. It never sees request bodies, headers or cookies, and it is not in your request path."}</p>
           </div>
+        </Panel>
+        </div>
+        <Panel className="xl:col-span-9" title="Incidents" sub="Deduplicated per source, explained, never auto-blocked in Shadow Mode" action={<TextLink href={c.base + "/incidents"}>All incidents</TextLink>}>
+          {top.length === 0 && <p className="py-8 text-center text-[13px] leading-relaxed text-fg-3">No suspicious sources yet. When Veyl finds one, it appears here with the evidence and the reason.</p>}
+          <ul className="-mx-2 divide-y divide-line">
+            {top.map((i) => (
+              <li key={i.id}>
+                <Link href={`${c.base}/incidents/${i.id}`} className="group flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-accent-soft">
+                  <ConfBadge c={i.confidence} />
+                  <span className="hidden w-28 shrink-0 font-mono text-[12px] text-fg-2 sm:block">{i.source}</span>
+                  <span className="min-w-0 flex-1 truncate text-[13px] text-fg-2">{i.summary}</span>
+                  <span className="hidden md:block"><DeltaBadge d={i.delta} /></span>
+                  <ArrowUpRight className="size-3.5 text-fg-3 opacity-0 transition-opacity group-hover:opacity-100" />
+                </Link>
+              </li>
+            ))}
+          </ul>
         </Panel>
       </div>
     </>

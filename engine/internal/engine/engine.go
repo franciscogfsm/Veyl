@@ -140,6 +140,8 @@ type Engine struct {
 	proj  map[string]*runtime
 	subMu sync.Mutex
 	subs  map[chan LiveEvent]string // chan -> tenant
+	// recent observations per tenant, replayed to a dashboard when it connects
+	recent map[string][]LiveEvent
 }
 
 func New(opt Options, st store.Store, lg *slog.Logger) *Engine {
@@ -631,9 +633,34 @@ func (e *Engine) Subscribe(tenant string) (chan LiveEvent, func()) {
 	}
 }
 
+const backlogMax = 500
+
+// Backlog returns the tenant's most recent observations that ended after since, oldest first.
+func (e *Engine) Backlog(tenant string, since time.Time) []LiveEvent {
+	e.subMu.Lock()
+	defer e.subMu.Unlock()
+	var out []LiveEvent
+	for _, ev := range e.recent[tenant] {
+		if ev.Obs.End.After(since) {
+			out = append(out, ev)
+		}
+	}
+	return out
+}
+
 func (e *Engine) publish(tenant string, ev LiveEvent) {
 	e.subMu.Lock()
 	defer e.subMu.Unlock()
+	if ev.Obs != nil {
+		if e.recent == nil {
+			e.recent = map[string][]LiveEvent{}
+		}
+		r := append(e.recent[tenant], ev)
+		if len(r) > backlogMax {
+			r = append(r[:0:0], r[len(r)-backlogMax:]...)
+		}
+		e.recent[tenant] = r
+	}
 	for ch, t := range e.subs {
 		if t == tenant {
 			select {

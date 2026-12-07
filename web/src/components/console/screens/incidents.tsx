@@ -1,5 +1,6 @@
 "use client";
 
+import { RequestsPanel } from "@/components/console/requests";
 import { ArrowLeft, ChevronDown, Flame, Play, Search } from "@/components/brand/icons";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
@@ -199,6 +200,7 @@ export function Evidence({ id }: { id: string }) {
               ))}
             </ul>
           </Panel>
+          <RequestsPanel requests={inc.requests} />
           <div className="grid gap-4 lg:grid-cols-2">
             <Panel title="Native firewall outcome" sub="What Vercel actually did with this source's matched requests">
               <div className="mb-4 flex gap-6">

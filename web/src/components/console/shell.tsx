@@ -189,16 +189,16 @@ export function Shell({ children }: { children: ReactNode }) {
             {c.kind === "live" ? `Cannot reach the Veyl engine: ${c.error}` : `Demo data failed to load: ${c.error}`}
           </div>
         )}
-        <main className="min-w-0 flex-1 px-4 pt-5 pb-[calc(88px+env(safe-area-inset-bottom,0px))] sm:pt-6 lg:px-8 lg:pb-10">
-          <div className="mx-auto w-full max-w-[1360px]">
+        <main className="min-w-0 flex-1 px-4 pt-4 pb-[calc(88px+env(safe-area-inset-bottom,0px))] lg:px-6 lg:pb-6">
+          <div className="mx-auto w-full max-w-[1800px]">
             {section && section.tabs.length > 1 && (
-              <div role="tablist" aria-label={section.label} className="-mx-4 mb-5 flex gap-1 overflow-x-auto border-b border-line px-4 sm:mx-0 sm:px-0">
+              <div role="tablist" aria-label={section.label} className="-mx-4 mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
                 {section.tabs.map((t) => {
                   const on = tabActive(t.href, rel);
                   return (
                     <Link key={t.href} role="tab" aria-selected={on} href={c.base + t.href} className={cx("relative shrink-0 px-3 pt-1 pb-2.5 text-[13px] font-medium whitespace-nowrap transition-colors", on ? "text-fg" : "text-fg-3 hover:text-fg-2")}>
                       {t.label}
-                      {on && <motion.span layoutId="section-tab" className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-fg" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
+                      {on && <motion.span layoutId="section-tab" className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-fg" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
                     </Link>
                   );
                 })}

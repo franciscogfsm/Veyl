@@ -107,6 +107,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/projects/{id}/trap/check", auth(s.trapCheck))
 	mux.HandleFunc("POST /api/v1/projects/{id}/drain", auth(s.enableDrain))
 	mux.HandleFunc("DELETE /api/v1/projects/{id}/drain", auth(s.disableDrain))
+	mux.HandleFunc("POST /api/v1/projects/{id}/drain/test", auth(s.testDrain))
 	mux.HandleFunc("PUT /api/v1/projects/{id}/allowlist", auth(s.setAllowlist))
 	mux.HandleFunc("POST /api/v1/projects/{id}/killswitch", auth(s.kill))
 	mux.HandleFunc("DELETE /api/v1/projects/{id}/killswitch", auth(s.release))
@@ -606,6 +607,10 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request, p principal) {
 	ping := time.NewTicker(20 * time.Second)
 	defer ping.Stop()
 	fmt.Fprint(w, ": connected\n\n")
+	for _, ev := range s.Eng.Backlog(p.tenant, s.Eng.Now().Add(-30*time.Minute)) { // a reload keeps the last half hour
+		b, _ := json.Marshal(ev)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Type, b)
+	}
 	fl.Flush()
 	for {
 		select {

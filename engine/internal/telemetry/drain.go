@@ -3,6 +3,7 @@ package telemetry
 import (
 	"bytes"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 
@@ -10,19 +11,31 @@ import (
 )
 
 // DrainLog is one Vercel Log Drain entry. Only request metadata is decoded: the log message,
-// headers other than the user agent, and bodies are never read.
+// query strings, headers other than the user agent, and bodies are never read or kept.
 type DrainLog struct {
 	ID        string `json:"id"`
 	ProjectID string `json:"projectId"`
 	RequestID string `json:"requestId"`
 	Timestamp int64  `json:"timestamp"`
+	JA4       string `json:"ja4Digest"`
 	Proxy     *struct {
-		Timestamp int64  `json:"timestamp"`
-		Host      string `json:"host"`
-		ClientIP  string `json:"clientIp"`
-		WafAction string `json:"wafAction"`
-		WafRuleID string `json:"wafRuleId"`
+		Timestamp  int64    `json:"timestamp"`
+		Method     string   `json:"method"`
+		Host       string   `json:"host"`
+		Path       string   `json:"path"`
+		StatusCode int      `json:"statusCode"`
+		UserAgent  []string `json:"userAgent"`
+		ClientIP   string   `json:"clientIp"`
+		WafAction  string   `json:"wafAction"`
+		WafRuleID  string   `json:"wafRuleId"`
 	} `json:"proxy"`
+}
+
+func clip(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
 }
 
 var wafTag = []byte(`"wafAction"`)
@@ -81,11 +94,19 @@ func (n *Normalizer) Drain(projectID, providerProjectID string, logs []DrainLog,
 			n.store(key, 1)
 		}
 		at := time.UnixMilli(max(p.Timestamp, l.Timestamp)).UTC()
-		k := p.WafRuleID + "|" + p.ClientIP + "|" + p.Host + "|" + p.WafAction
+		path, _, _ := strings.Cut(p.Path, "?") // query strings can carry tokens
+		path = clip(path, 300)
+		ua := ""
+		if len(p.UserAgent) > 0 {
+			ua = clip(p.UserAgent[0], 300)
+		}
+		status := max(p.StatusCode, 0)
+		k := p.WafRuleID + "|" + p.ClientIP + "|" + p.Host + "|" + p.WafAction + "|" + p.Method + "|" + path + "|" + strconv.Itoa(status)
 		if i, ok := byKey[k]; ok {
 			o := &out[i]
 			o.Count++
 			o.Start, o.End = minTime(o.Start, at), maxTime(o.End, at)
+			o.UserAgent, o.JA4 = ua, clip(l.JA4, 100)
 			continue
 		}
 		name := idx[p.WafRuleID]
@@ -94,7 +115,8 @@ func (n *Normalizer) Drain(projectID, providerProjectID string, logs []DrainLog,
 			actionType = "customer-action"
 		}
 		o := model.Observation{ProjectID: projectID, Source: p.ClientIP, Host: p.Host, RuleID: p.WafRuleID, RuleName: name,
-			Outcome: outcome(p.WafAction), Count: 1, Start: at, End: at}
+			Outcome: outcome(p.WafAction), Count: 1, Start: at, End: at,
+			Method: clip(p.Method, 10), Path: path, Status: status, UserAgent: ua, JA4: clip(l.JA4, 100)}
 		classify(&o, actionType)
 		byKey[k] = len(out)
 		out = append(out, o)

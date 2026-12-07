@@ -266,7 +266,7 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
     const post = (path: string, body?: unknown, method = "POST") => api(path, { method, body: body ? JSON.stringify(body) : undefined });
     return {
       kind: "live", base, ready, error, project, projects, health: health?.health, incidents, delta, mitigations, audit,
-      families: plan.families, sensorRules: plan.rules, trap: plan.plan?.trap, guards, feed, snapshots: [], now, killed: health?.killed ?? false,
+      families: plan.families, sensorRules: plan.rules, trap: plan.plan?.trap, guards, feed: project ? feed.filter((o) => o.projectId === project.id) : feed, snapshots: [], now, killed: health?.killed ?? false,
       getIncident: async (id) => (await api<{ incident: Incident }>(`/api/v1/incidents/${encodeURIComponent(id)}`)).incident,
       actions: {
         label: (id, l) => run(l ? `Labelled ${l}` : "Label cleared", () => post(`/api/v1/incidents/${id}/label`, { label: l })),

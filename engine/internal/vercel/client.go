@@ -443,3 +443,18 @@ func (c *Client) DeleteDrain(ctx context.Context, id string) error {
 	}
 	return nil
 }
+
+// TestDrain asks Vercel to send sample logs to endpoint now, signed with secret. It reports
+// whether the endpoint accepted them and, if not, the status code it answered.
+func (c *Client) TestDrain(ctx context.Context, endpoint, secret string) (ok bool, status int, err error) {
+	body := map[string]any{"schemas": map[string]any{"log": map[string]string{"version": "v1"}},
+		"delivery": map[string]any{"type": "http", "endpoint": endpoint, "encoding": "ndjson", "compression": "none", "headers": map[string]string{}, "secret": secret}}
+	var out struct {
+		Status     string `json:"status"`
+		StatusCode int    `json:"statusCode"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/drains/test", url.Values{}, body, &out); err != nil {
+		return false, 0, err
+	}
+	return out.Status != "failure", out.StatusCode, nil
+}

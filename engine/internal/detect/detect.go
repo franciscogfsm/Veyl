@@ -51,7 +51,10 @@ type sourceState struct {
 	events      []evt
 	incident    *model.Incident
 	fp          string
+	samples     []model.RequestSample
 }
+
+const maxSamples = 30
 
 type projectState struct {
 	tenant     string
@@ -217,6 +220,13 @@ func (e *Engine) Process(tenant, projectID string, obs []model.Observation, now 
 			e.markCross(o.Source, projectID, o.End)
 		}
 		touched[o.Source] = s
+		if o.Path != "" {
+			s.samples = append(s.samples, model.RequestSample{At: o.End, Method: o.Method, Path: o.Path, Status: o.Status,
+				UserAgent: o.UserAgent, JA4: o.JA4, Family: o.Family, Outcome: o.Outcome, Count: o.Count})
+			if len(s.samples) > maxSamples {
+				s.samples = append(s.samples[:0:0], s.samples[len(s.samples)-maxSamples:]...)
+			}
+		}
 		if s.incident != nil {
 			appendTimeline(s.incident, model.TimelineEntry{
 				Kind: model.TLAggregated, At: o.End, Start: ptr(o.Start), End: ptr(o.End), Family: o.Family,
@@ -239,7 +249,13 @@ func (e *Engine) Process(tenant, projectID string, obs []model.Observation, now 
 	sort.Strings(srcs)
 	var changed []model.Incident
 	for _, src := range srcs {
+		if s := touched[src]; s.incident != nil && len(s.samples) > 0 {
+			s.incident.Requests = append([]model.RequestSample(nil), s.samples...)
+		}
 		if inc := e.evaluate(projectID, p, src, touched[src], now); inc != nil {
+			if len(inc.Requests) == 0 && len(touched[src].samples) > 0 {
+				inc.Requests = append([]model.RequestSample(nil), touched[src].samples...)
+			}
 			changed = append(changed, clone(inc))
 			if isHigh(inc) {
 				p.highs[src] = true
@@ -1168,6 +1184,7 @@ func clone(i *model.Incident) model.Incident {
 	c.Signals = append([]model.Signal(nil), i.Signals...)
 	c.Timeline = append([]model.TimelineEntry(nil), i.Timeline...)
 	c.Uncertainty = append([]string(nil), i.Uncertainty...)
+	c.Requests = append([]model.RequestSample(nil), i.Requests...)
 	c.Families = map[string]int64{}
 	for k, v := range i.Families {
 		c.Families[k] = v

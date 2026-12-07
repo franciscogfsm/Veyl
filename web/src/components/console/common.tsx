@@ -12,11 +12,11 @@ import type { Confidence, DeltaClass, Observation, Snapshot } from "@/lib/types"
 
 export function PageHeader({ title, description, actions, eyebrow }: { title: string; description?: ReactNode; actions?: ReactNode; eyebrow?: ReactNode }) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-4 sm:mb-6">
+    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0 max-w-2xl">
         {eyebrow && <div className="mb-2">{eyebrow}</div>}
         <h1 className="text-[20px] font-semibold sm:text-[22px] tracking-[-0.03em] text-fg">{title}</h1>
-        {description && <p className="mt-1.5 text-[13px] leading-relaxed sm:text-[13.5px] text-fg-3">{description}</p>}
+        {description && <p className="mt-1 text-[13px] leading-relaxed sm:text-[13.5px] text-fg-3">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>

@@ -48,6 +48,26 @@ type Observation struct {
 	Start     time.Time `json:"start"`
 	End       time.Time `json:"end"`
 	Active    bool      `json:"active"`
+	// Request detail, only from a Log Drain and only for firewall-tagged requests (the latest
+	// request of the group). Path never includes the query string.
+	Method    string `json:"method,omitempty"`
+	Path      string `json:"path,omitempty"`
+	Status    int    `json:"status,omitempty"`
+	UserAgent string `json:"userAgent,omitempty"`
+	JA4       string `json:"ja4,omitempty"`
+}
+
+// RequestSample is a firewall-tagged request seen through a Log Drain.
+type RequestSample struct {
+	At        time.Time `json:"at"`
+	Method    string    `json:"method"`
+	Path      string    `json:"path"`
+	Status    int       `json:"status,omitempty"`
+	UserAgent string    `json:"userAgent,omitempty"`
+	JA4       string    `json:"ja4,omitempty"`
+	Family    string    `json:"family,omitempty"`
+	Outcome   Outcome   `json:"outcome"`
+	Count     int64     `json:"count"`
 }
 
 // Confidence is a coarse, conservative classification of a detection.
@@ -156,6 +176,7 @@ type Incident struct {
 	Uncertainty  []string          `json:"uncertainty"`
 	Coverage     Coverage          `json:"coverage"`
 	Timeline     []TimelineEntry   `json:"timeline"`
+	Requests     []RequestSample   `json:"requests,omitempty"` // newest last; Log Drain only
 	Label        Label             `json:"label,omitempty"`
 	Shadow       *ShadowDecision   `json:"shadow,omitempty"`
 	Status       string            `json:"status"` // open | closed
