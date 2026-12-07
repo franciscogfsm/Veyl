@@ -8,6 +8,24 @@ import { Badge, ButtonLink, Empty, Glass, Panel, Stat } from "@/components/ui/pr
 import { useConsole } from "@/lib/console";
 import { dateTime, n } from "@/lib/format";
 
+/** The one question Shadow Mode answers: would Veyl have blocked someone it shouldn't? */
+function Verdict({ would, unreviewed, fp, modeHref }: { would: number; unreviewed: number; fp: number; modeHref: string }) {
+  const [tone, title, body] =
+    would === 0 ? ["neutral", "Nothing would have been blocked yet", "Keep Shadow Mode on while real traffic comes in. Veyl lists every IP it would block here."]
+    : fp > 0 ? ["bad", `${fp} of ${would} would-be blocks hit a normal visitor`, "Add those IPs to the allowlist (Settings) and keep testing before you let Veyl act."]
+    : unreviewed > 0 ? ["neutral", `Veyl would have blocked ${would} IP${would === 1 ? "" : "s"}. Check ${unreviewed === would ? (would === 1 ? "it" : "them") : `the ${unreviewed} unchecked`}`, "For each one below, open it and mark it Attack or Normal visitor. If none is a normal visitor, Veyl is safe to act."]
+    : ["good", `None of the ${would} IPs Veyl would have blocked was a normal visitor`, "Veyl is ready. Switch to Ask me first, or to Automatic."];
+  return (
+    <div className={`mb-4 flex flex-wrap items-center gap-3 rounded-2xl p-4 ring-1 ${tone === "good" ? "bg-veyl/10 ring-veyl/30" : tone === "bad" ? "bg-ember/10 ring-ember/30" : "bg-accent-soft ring-line-2"}`}>
+      <div className="min-w-0 flex-1">
+        <p className="text-[14px] font-medium text-fg">{title}</p>
+        <p className="mt-0.5 text-[12.5px] text-fg-2">{body}</p>
+      </div>
+      {tone === "good" && <ButtonLink href={modeHref} variant="primary">Choose a mode</ButtonLink>}
+    </div>
+  );
+}
+
 export function Shadow() {
   const c = useConsole();
   if (!c.ready || !c.delta) return <Loading />;
@@ -18,11 +36,12 @@ export function Shadow() {
   return (
     <>
       <PageHeader
-        title="Shadow Mode"
-        description="Veyl runs the full detection pipeline and records what it would have done. No request was blocked and no rule was changed. Review decisions, label them, and enforce only when the evidence earns it."
+        title="Test results"
+        description="In Shadow Mode Veyl blocks nothing. It records every IP it would have blocked, so you can check it never picks a normal visitor before you let it act."
         eyebrow={<Badge tone="outline" dot>{c.project?.mode === "shadow" ? "Active: nothing is enforced" : `Project is in ${c.project?.mode} mode`}</Badge>}
-        actions={c.project?.mode === "shadow" && <ButtonLink href={c.base + "/mitigations"}>Review enforcement options</ButtonLink>}
+        actions={c.project?.mode === "shadow" && <ButtonLink href={c.base + "/mitigations"}>Choose a mode</ButtonLink>}
       />
+      <Verdict would={decisions.length} unreviewed={decisions.filter((i) => !i.label).length} fp={fp} modeHref={c.base + "/mitigations"} />
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
         <Glass className="p-4 sm:p-5"><Stat label="Would have mitigated" value={d.shadowWouldMitigate} tone="veyl" /></Glass>
         <Glass className="p-4 sm:p-5"><Stat label="Redundant, suppressed" value={d.shadowRedundant} hint="Vercel was already mitigating" /></Glass>

@@ -250,7 +250,7 @@ export function LabelControl({ inc }: { inc: Incident }) {
       layoutId={`label-${inc.id}`}
       value={value}
       onChange={(l) => c.actions.label(inc.id, l === value ? "" : l)}
-      options={[{ value: "malicious", label: "Malicious" }, { value: "uncertain", label: "Uncertain" }, { value: "legitimate", label: "Legitimate" }]}
+      options={[{ value: "malicious", label: "Attack" }, { value: "uncertain", label: "Not sure" }, { value: "legitimate", label: "Normal visitor" }]}
     />
   );
 }

@@ -36,6 +36,7 @@ export function AreaChart({ series, labels, height = 180, format = (v) => String
   const id = useId();
   const ref = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const reduce = useReducedMotion();
   // Fixed pixel height, stretched width: the chart never grows taller on wide screens. Axis text is HTML so it never scales.
   const W = 800;
   const H = height - 22;
@@ -80,20 +81,35 @@ export function AreaChart({ series, labels, height = 180, format = (v) => String
         {[0.25, 0.5, 0.75].map((g) => (
           <line key={g} x1={0} x2={W} y1={pad.t + g * (H - pad.t - pad.b)} y2={pad.t + g * (H - pad.t - pad.b)} stroke="var(--line-2)" strokeDasharray="2 4" vectorEffect="non-scaling-stroke" />
         ))}
-        {stacked.map((s) => {
-          const top = s.hi.map((v, i) => [x(i), y(v)] as [number, number]);
-          const bot = s.lo.map((v, i) => [x(i), y(v)] as [number, number]).reverse();
-          const line = monotone(top);
-          const area = `${line}L${bot.map((p) => p.join(",")).join("L")}Z`;
-          return (
-            <g key={s.key}>
-              <motion.path d={area} fill={`url(#${id}-${s.key})`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.8 }} />
-              <motion.path d={line} fill="none" stroke={s.color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1] }} />
-            </g>
-          );
-        })}
-        {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={H - pad.b} stroke="var(--fg-3)" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
+        {/* Reveal once on mount with a clip, never by stroke length: a stroke-length animation leaves gaps when new data changes the path. */}
+        <clipPath id={`${id}-reveal`}>
+          <motion.rect x={0} y={-10} height={H + 20} initial={{ width: reduce ? W : 0 }} animate={{ width: W }} transition={{ duration: 1.1, ease: [0.22, 1, 0.36, 1] }} />
+        </clipPath>
+        <g clipPath={`url(#${id}-reveal)`}>
+          {stacked.map((s) => {
+            const top = s.hi.map((v, i) => [x(i), y(v)] as [number, number]);
+            const bot = s.lo.map((v, i) => [x(i), y(v)] as [number, number]).reverse();
+            const line = monotone(top);
+            return (
+              <g key={s.key}>
+                <path d={`${line}L${bot.map((p) => p.join(",")).join("L")}Z`} fill={`url(#${id}-${s.key})`} />
+                <path d={line} fill="none" stroke={s.color} strokeWidth={1.5} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              </g>
+            );
+          })}
+        </g>
+        {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={H - pad.b} stroke="var(--fg-3)" strokeOpacity={0.6} strokeDasharray="3 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
       </svg>
+      {/* Point markers are HTML so they stay round on the stretched SVG. The SVG is exactly H px tall, so y() is pixels. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0" style={{ height: H }} aria-hidden>
+        {hover !== null
+          ? stacked.map((s) => (
+              <span key={s.key} className="absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-[var(--bg)] transition-[left,top] duration-100" style={{ left: `${(hover / Math.max(1, len - 1)) * 100}%`, top: y(s.hi[hover] ?? 0), background: s.color }} />
+            ))
+          : len > 1 && stacked.length > 0 && (
+              <span className="pulse-dot absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: "100%", top: y(stacked.at(-1)!.hi[len - 1] ?? 0), background: stacked.at(-1)!.color }} />
+            )}
+      </div>
       <div className="relative mt-1.5 h-4 font-mono text-[10.5px] text-fg-3" aria-hidden>
         {labels.map((l, i) =>
           i % Math.ceil(len / 5) === 0 ? (
@@ -104,7 +120,7 @@ export function AreaChart({ series, labels, height = 180, format = (v) => String
         )}
       </div>
       {hover !== null && (
-        <div className="glass glass-strong pointer-events-none absolute! top-1 z-10 min-w-36 px-3 py-2 text-[12px]" style={{ left: `clamp(0px, calc(${(hover / Math.max(1, len - 1)) * 100}% - 72px), calc(100% - 150px))` }}>
+        <div className="pointer-events-none absolute top-0 z-10 min-w-36 rounded-[10px] bg-[var(--bg-2)] px-3 py-2 text-[12px] shadow-[0_12px_32px_-8px_rgb(0_0_0/0.5)] ring-1 ring-line-2 transition-[left] duration-100" style={{ left: `clamp(0px, calc(${(hover / Math.max(1, len - 1)) * 100}% ${hover > len / 2 ? "- 160px" : "+ 12px"}), calc(100% - 150px))` }}>
           <p className="mb-1 font-mono text-[11px] text-fg-3">{labels[hover]}</p>
           {series.map((s) => (
             <p key={s.key} className="flex items-center justify-between gap-4">
@@ -112,7 +128,7 @@ export function AreaChart({ series, labels, height = 180, format = (v) => String
                 <span className="size-1.5 rounded-full" style={{ background: s.color }} />
                 {s.label}
               </span>
-              <span className="tabular text-fg">{format(s.values[hover] ?? 0)}</span>
+              <span className="tabular font-medium text-fg">{format(s.values[hover] ?? 0)}</span>
             </p>
           ))}
         </div>

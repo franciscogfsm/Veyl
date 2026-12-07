@@ -97,14 +97,13 @@ export function Traffic() {
   const s = activitySeries(c.snapshots, c.feed, c.now);
   return (
     <>
-      <PageHeader title="Traffic" description="Requests per minute: what Vercel blocked and what Veyl's sensors saw." />
       <div className="grid gap-4">
         <TrafficPanel />
         <Panel title="Firewall activity" sub="Requests per minute that matched a firewall rule or a Veyl sensor" action={<Legend items={[{ label: "Mitigated by Vercel", color: "var(--data-vercel)" }, { label: "Observed by sensors", color: "var(--data-veyl)" }]} />}>
           {s.labels.length > 1 ? (
-            <AreaChart labels={s.labels} series={[{ key: "m", label: "Mitigated", color: "var(--data-vercel)", values: s.mitigated }, { key: "o", label: "Observed", color: "var(--data-veyl)", values: s.observed }]} height={200} />
+            <AreaChart labels={s.labels} series={[{ key: "m", label: "Mitigated", color: "var(--data-vercel)", values: s.mitigated }, { key: "o", label: "Observed", color: "var(--data-veyl)", values: s.observed }]} height={170} />
           ) : (
-            <p className="py-12 text-center text-[13px] text-fg-3">Waiting for the first telemetry window. Vercel publishes it about a minute after the requests.</p>
+            <p className="py-10 text-center text-[13px] text-fg-3">Waiting for the first telemetry window. Vercel publishes it about a minute after the requests.</p>
           )}
         </Panel>
       </div>

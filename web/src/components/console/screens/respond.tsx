@@ -1,6 +1,6 @@
 "use client";
 
-import { Code2, OctagonX, ShieldCheck } from "@/components/brand/icons";
+import { Check, Code2, OctagonX, ShieldCheck } from "@/components/brand/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Loading, PageHeader, TrapCard } from "@/components/console/common";
@@ -10,9 +10,9 @@ import { dateTime, fam } from "@/lib/format";
 import type { Mode } from "@/lib/types";
 
 const MODES: { id: Mode; title: string; body: string }[] = [
-  { id: "shadow", title: "Shadow", body: "Detection only. Records what Veyl would do. Never writes a blocking rule." },
-  { id: "approval", title: "Approval", body: "Veyl proposes. A person approves each mitigation before it reaches the firewall." },
-  { id: "enforce", title: "Enforce", body: "High-confidence, additional threats are mitigated automatically, within every guard below." },
+  { id: "shadow", title: "Test (Shadow)", body: "Veyl only watches and records who it would block, so you can check it never picks a normal visitor. Nothing is blocked." },
+  { id: "approval", title: "Ask me first", body: "Veyl asks before each block. You approve or reject it with one click." },
+  { id: "enforce", title: "Automatic", body: "Veyl blocks attackers on its own: one IP at a time, for 1 hour, at high confidence only. Your allowlist and verified search crawlers are never blocked." },
 ];
 
 export function ConfirmButton({ label, confirmLabel, onConfirm, variant = "danger", icon }: { label: string; confirmLabel: string; onConfirm: () => void; variant?: "danger" | "secondary"; icon?: React.ReactNode }) {
@@ -38,8 +38,8 @@ export function Mitigations() {
   return (
     <>
       <PageHeader
-        title="Mitigations"
-        description="Every mitigation is temporary, scoped to a single IP, compiled into one Veyl-owned rule, and fully audited. Your own rules are never modified."
+        title="Protection mode"
+        description="Start in Test (Shadow) and check the Test results. When Veyl never picks a normal visitor, let it act. Every block is temporary, one IP at a time, and undoable."
         actions={c.killed ? <Button onClick={() => c.actions.release()}>Release kill switch</Button> : <ConfirmButton label="Kill switch" confirmLabel="Disable all Veyl blocking" icon={<OctagonX className="size-3.5" />} onConfirm={() => c.actions.kill()} />}
       />
       <div className="grid gap-3 md:grid-cols-3" role="radiogroup" aria-label="Protection mode">
@@ -136,9 +136,28 @@ export function Policies() {
   const sensors = h?.sensorRules?.length ?? c.sensorRules.length;
   const customer = Math.max(0, used - sensors - (h?.enforceRule ? 1 : 0));
   const canWrite = !!c.project?.write_connection_id;
+  const mode = c.project?.mode ?? "shadow";
+  const blocking = c.guards.filter((g) => g.active);
+  const allSensors = c.sensorRules.length > 0 && sensors >= c.sensorRules.length;
+  const drain = h?.drain?.status === "enabled";
   return (
     <>
-      <PageHeader title="Firewall Policies" description="Every rule Veyl owns is prefixed veyl: and lives in your Vercel firewall, where you can read, disable or delete it at any time. Veyl never edits any other rule." />
+      <PageHeader title="Protection setup" description="Veyl sets everything up for you. You only choose the mode, under Mitigations." />
+      {mode === "shadow" && blocking.length > 0 && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-ember/10 p-4 ring-1 ring-ember/30">
+          <p className="min-w-0 flex-1 text-[13px] text-fg-2"><span className="font-medium text-fg">Something is blocking while you test.</span> Shadow Mode should block nothing, but {blocking.length === 1 ? "one rule is" : `${blocking.length} rules are`} denying requests: {blocking.map((g) => g.title).join(", ")}.</p>
+          <Button variant="primary" onClick={() => blocking.forEach((g) => c.actions.demoteGuard(g.family))}>Stop blocking</Button>
+        </div>
+      )}
+      <Glass className="divide-y divide-line">
+        <SetupRow ok={allSensors} title="Sensors" body={allSensors ? `All ${sensors} installed in your Vercel firewall. They only log, never block.` : canWrite ? `${sensors} of ${c.sensorRules.length} installed.` : "Not installed. Connect with write access to add them."} action={canWrite && !allSensors && <Button size="sm" variant="primary" onClick={() => c.actions.installSensors()}>Install</Button>} />
+        <SetupRow ok={drain} title="Log Drain" body={drain ? "Streaming every request to Veyl in real time." : "Off. Without it Veyl misses most of what the sensors catch. Turn it on from the Overview."} />
+        <SetupRow ok={!!h?.sensorRules?.includes("trap")} optional title="Robots.txt trap" body="Optional: one line in your robots.txt catches scanners and AI agents that read it. Open Advanced below to copy it." />
+      </Glass>
+      <details className="mt-4 rounded-2xl ring-1 ring-line">
+        <summary className="cursor-pointer px-4 py-3 text-[13px] text-fg-3 hover:text-fg">Advanced: the rules in your Vercel firewall</summary>
+        <div className="p-4 pt-0">
+      <p className="mb-3 text-[12.5px] text-fg-3">Every rule Veyl owns is prefixed veyl: and lives in your Vercel firewall, where you can read, disable or delete it at any time. Veyl never edits any other rule.</p>
       <Glass className="p-5">
         <div className="mb-2 flex justify-between text-[12.5px]"><span className="text-fg-3">Custom rule capacity · {c.project?.plan ?? "pro"} plan</span><span className="tabular">{used} of {limit}</span></div>
         <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-line">
@@ -206,6 +225,23 @@ export function Policies() {
           </ul>
         </Panel>
       </div>
+        </div>
+      </details>
     </>
+  );
+}
+
+function SetupRow({ ok, title, body, action, optional }: { ok: boolean; title: string; body: string; action?: React.ReactNode; optional?: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 px-4 py-3.5 sm:px-5">
+      <span className={cx("grid size-6 shrink-0 place-items-center rounded-full", ok ? "bg-veyl/15 text-veyl" : optional ? "bg-line text-fg-3" : "bg-ember/15 text-ember")}>
+        {ok ? <Check className="size-3.5" /> : <span className="size-1.5 rounded-full bg-current" />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[13.5px] font-medium text-fg">{title}{optional && !ok && <span className="ml-2 text-[11.5px] font-normal text-fg-3">optional</span>}</p>
+        <p className="text-[12.5px] text-fg-3">{body}</p>
+      </div>
+      {action}
+    </div>
   );
 }
