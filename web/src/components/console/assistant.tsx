@@ -284,7 +284,7 @@ export function AskVeyl() {
           <motion.button
             type="button" onClick={() => { if (!demo) loadAIConfig(); setOpen(true); }} aria-label="Ask Veyl"
             initial={{ opacity: 0, scale: 0.8, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.8, y: 8 }} whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }}
-            className="ai-orb fixed right-[max(16px,env(safe-area-inset-right,0px))] bottom-[calc(84px+env(safe-area-inset-bottom,0px))] z-40 flex h-11 items-center gap-2 rounded-full pr-4 pl-3 text-[13px] font-medium text-fg lg:bottom-6"
+            className="ai-orb fixed right-[max(16px,env(safe-area-inset-right,0px))] bottom-[calc(84px+env(safe-area-inset-bottom,0px))] z-40 flex h-11 items-center gap-2 rounded-full pr-4 pl-3 text-[13px] font-medium text-fg lg:right-7 lg:bottom-7"
           >
             <Sparkles className="size-4 text-veyl" /> Ask Veyl
           </motion.button>

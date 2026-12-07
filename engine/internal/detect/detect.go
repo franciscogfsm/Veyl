@@ -51,6 +51,7 @@ type sourceState struct {
 	first, last time.Time
 	events      []evt
 	incident    *model.Incident
+	past        []*model.Incident // earlier, closed incidents from this source, oldest first
 	fp          string
 	samples     []model.RequestSample
 	loginFails  []time.Time // refused POSTs to login endpoints, newest last (credential stuffing)
@@ -852,6 +853,12 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 				Family: x.family, Outcome: x.outcome, RuleKind: x.kind, Count: x.count,
 				Note: aggNote(model.Observation{Family: x.family, Outcome: x.outcome, Kind: x.kind, Count: x.count, RuleName: x.rule})})
 		}
+		if s.incident != nil { // keep the closed one: a source that returns gets a second incident, not a replaced one
+			s.past = append(s.past, s.incident)
+			if len(s.past) > maxPast {
+				s.past = s.past[1:]
+			}
+		}
 		s.incident = inc
 	}
 	prevConf := inc.Confidence
@@ -1299,6 +1306,9 @@ func (e *Engine) Incidents(projectID string) []model.Incident {
 	var out []model.Incident
 	if p := e.projects[projectID]; p != nil {
 		for _, s := range p.sources {
+			for _, i := range s.past {
+				out = append(out, clone(i))
+			}
 			if s.incident != nil {
 				out = append(out, clone(s.incident))
 			}
@@ -1339,6 +1349,9 @@ func clone(i *model.Incident) model.Incident {
 	}
 	return c
 }
+
+// maxPast bounds the closed incidents kept per source in memory; all of them stay in the store.
+const maxPast = 10
 
 func incidentID(project, src string, first time.Time) string {
 	return "inc_" + short(fmt.Sprintf("%s|%s|%d", project, src, first.Unix()))
