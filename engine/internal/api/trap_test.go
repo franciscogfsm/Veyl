@@ -23,7 +23,7 @@ func TestRobotsContains(t *testing.T) {
 
 func TestTrapCheckRefusesInternalTargets(t *testing.T) {
 	for _, site := range []string{"127.0.0.1", "http://169.254.169.254", "localhost", "https://[::1]/", ""} {
-		if _, err := robotsHasTrap(context.Background(), site, "/x"); err == nil {
+		if _, err := fetchRobots(context.Background(), site); err == nil {
 			t.Errorf("%q was fetched; internal targets must be refused", site)
 		}
 	}

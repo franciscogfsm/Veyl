@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import { Loading } from "@/components/console/common";
 import { Connect } from "@/components/console/screens/connect";
+import { Decoys } from "@/components/console/screens/decoys";
 import { Delta } from "@/components/console/screens/delta";
 import { Evidence, Incidents } from "@/components/console/screens/incidents";
 import { Live } from "@/components/console/screens/live";
@@ -29,6 +30,7 @@ export function Screen() {
     case "shadow": return <Shadow />;
     case "mitigations": return <Mitigations />;
     case "policies": return <Policies />;
+    case "decoys": return <Decoys />;
     case "projects": return <Projects />;
     case "health": return <Health />;
     case "audit": return <Audit />;

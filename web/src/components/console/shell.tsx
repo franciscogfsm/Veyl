@@ -22,7 +22,7 @@ export const SECTIONS: Section[] = [
   { label: "Overview", short: "Overview", icon: Dashboard, tabs: [{ href: "", label: "Summary", key: "o" }, { href: "/traffic", label: "Traffic", key: "t" }, { href: "/delta", label: "Protection Delta", key: "d" }] },
   { label: "Live Activity", short: "Live", icon: Activity, tabs: [{ href: "/live", label: "Live Activity", key: "l" }] },
   { label: "Incidents", short: "Incidents", icon: Flame, tabs: [{ href: "/incidents", label: "Incidents", key: "i" }] },
-  { label: "Response", short: "Response", icon: ShieldCheck, tabs: [{ href: "/mitigations", label: "Mode", key: "m" }, { href: "/shadow", label: "Test results", key: "s" }, { href: "/policies", label: "Setup", key: "p" }] },
+  { label: "Response", short: "Response", icon: ShieldCheck, tabs: [{ href: "/mitigations", label: "Mode", key: "m" }, { href: "/shadow", label: "Test results", key: "s" }, { href: "/policies", label: "Setup", key: "p" }, { href: "/decoys", label: "Decoys", key: "y" }] },
   { label: "Settings", short: "Settings", icon: Settings, tabs: [{ href: "/settings", label: "General", key: "," }, { href: "/projects", label: "Projects", key: "j" }, { href: "/health", label: "Health", key: "h" }, { href: "/audit", label: "Audit log", key: "a" }, { href: "/billing", label: "Usage", key: "b" }] },
 ];
 const ALL_TABS = SECTIONS.flatMap((s) => s.tabs.map((t) => ({ ...t, icon: s.icon, label: s.tabs.length > 1 ? `${s.label} · ${t.label}` : t.label })));

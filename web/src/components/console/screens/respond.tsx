@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { RangePicker, rangeFor, rangeQuery, useHistory, type Range } from "@/components/console/range";
-import { Loading, PageHeader, TrapCard } from "@/components/console/common";
+import { Loading, PageHeader } from "@/components/console/common";
 import { Badge, Button, Glass, Panel, cx } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
 import { dateTime, fam } from "@/lib/format";
@@ -211,9 +211,8 @@ export function Policies() {
       <Glass className="divide-y divide-line">
         <SetupRow ok={allSensors} title="Sensors" body={allSensors ? `All ${sensors} installed in your Vercel firewall. They only log, never block.` : canWrite ? `${sensors} of ${c.sensorRules.length} installed.` : "Not installed. Connect with write access to add them."} action={canWrite && !allSensors && <Button size="sm" variant="primary" onClick={() => c.actions.installSensors()}>Install</Button>} />
         <SetupRow ok={drain} title="Log Drain" body={drain ? "Streaming every request to Veyl in real time." : "Off. Without it Veyl misses most of what the sensors catch. Turn it on from the Overview."} />
-        <SetupRow ok={!!h?.sensorRules?.includes("trap")} optional title="Decoys" body="Optional: one command adds a fake internal API that only attack bots and AI agents go looking for. Set it up just below." />
+        <SetupRow ok={!!h?.sensorRules?.includes("trap")} optional title="Decoys" body="Optional: one command adds a fake internal API that only attack bots and AI agents go looking for." action={<Link href={`${c.base}/decoys`}><Button size="sm">Set up decoys</Button></Link>} />
       </Glass>
-      {c.trap && canWrite && <div className="mt-4"><TrapCard path={c.trap} installed={!!h?.sensorRules?.includes("trap")} projectId={c.project!.id} /></div>}
       <details className="mt-4 rounded-2xl ring-1 ring-line">
         <summary className="cursor-pointer px-4 py-3 text-[13px] text-fg-3 hover:text-fg">Advanced: the rules in your Vercel firewall</summary>
         <div className="p-4 pt-0">

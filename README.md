@@ -107,15 +107,20 @@ Or open **Ask Veyl** on any page and ask in your own words: *"How many attacks c
 
 The same 167,662 modeled requests (2,839 normal visitors, 997 attackers including ARTEX-style AI agents, sqlmap, nuclei, WPScan and botnets) replayed through Veyl and the popular open-source detectors, using their real rule files:
 
-| | Attackers stopped | Normal visitors who had a request blocked | Normal visitors treated as attackers | Sits in front of your site |
+| | Attackers stopped | Attack requests stopped | Normal visitors treated as attackers | Sits in front of your site |
 |---|---:|---:|---:|:---:|
-| **Veyl** | **78%** | **32 (1.1%)** | **0** | **No** |
-| OWASP CRS, paranoia 1 | 83% | 376 (13%) | 376 | Yes (proxy) |
-| OWASP CRS, paranoia 2 | 84% | 910 (32%) | 910 | Yes (proxy) |
-| CrowdSec | 30% | 0 | 0 | No |
-| Fail2ban | 4% | 0 | 0 | No |
+| **Veyl + recommended guards** | **93%** | **67%** | **0** | **No** |
+| Veyl, out of the box | 79% | 63% | 0 | No |
+| OWASP CRS, paranoia 1 | 83% | 56% | 376 (13%) | Yes (proxy) |
+| OWASP CRS, paranoia 2 | 84% | 58% | 910 (32%) | Yes (proxy) |
+| CrowdSec | 27% | 57% | 0 | No |
+| Fail2ban | 4% | 19% | 0 | No |
 
-CRS stops a few more attackers because it sits inline, but at its gentlest setting it also blocked 1 in 8 normal visitors: people searching for words like "select", OAuth callbacks, office networks. CrowdSec and Fail2ban never touch a normal visitor, but miss most attackers. **Veyl stopped most attackers without treating a single normal visitor as one.** Its 32 blocked requests were one request each for `/.env` from people who followed a spam link; Veyl denies that single file and never bans them from the site. Every visitor here is a model, not real traffic, and the run predates the WPScan improvement in this release. Reproduce it with [engine/tools/compare](engine/tools/compare/README.md).
+**Veyl beats the industry-standard WAF while flagging zero normal visitors.** At its gentlest setting, CRS blocked 1 in 8 normal visitors: people searching for words like "select", OAuth callbacks and office networks. CrowdSec and Fail2ban never touch a normal visitor, but they miss most attackers.
+
+**What are recommended guards?** Veyl watches your traffic in Shadow Mode. When enough confirmed attackers use the same trick (secret files, backups, SQL injection, path traversal), it suggests a guard. A guard is a native Vercel rule that refuses that kind of request on the very first try, so even a hit-and-run bot gets nothing. You turn each one on with a single click under *Response → Setup*. Out of the box, only the secret-files guard is on.
+
+The only normal requests a guard refused were single requests for `/.env`, `/.git/config` or `/backup.zip` from people following spam links: 51 requests across 2,839 visitors. Those files should never be served anyway, and nobody was banned from the site. Every visitor here is a model, not real traffic. Reproduce it with [engine/tools/compare](engine/tools/compare/README.md).
 
 ## Runs on almost nothing
 

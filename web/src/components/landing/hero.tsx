@@ -118,17 +118,17 @@ export function Hero() {
  * ------------------------------------------------------------------ */
 
 const LANES = [
-  { y: 150, label: "People" },
-  { y: 205, label: "ChatGPT · Claude" },
-  { y: 260, label: "Googlebot" },
-  { y: 315, label: "AI hacking agent", bad: true },
+  { y: 170, label: "People" },
+  { y: 240, label: "ChatGPT · Googlebot" },
+  { y: 310, label: "AI hacking agent", bad: true },
 ] as const;
+const PROBES = ["/.env", "/.git/config", "/backup.zip"];
 
 const STEPS = [
-  "Everyone reaches your site through Vercel, as always.",
-  "Veyl quietly reads Vercel's logs. It is never in the path.",
-  "It spots the hacking agent by what it does, not who it claims to be.",
-  "Vercel's own firewall blocks it. Everyone else gets through.",
+  "An AI hacking agent hides in normal traffic. Each request looks harmless, so Vercel's firewall lets it in.",
+  "Veyl reads Vercel's logs from the side. It is never in the path, so it adds no delay.",
+  "Veyl connects the dots: one visitor hunting for your secrets, changing tactics.",
+  "Veyl adds a rule to Vercel's firewall. The agent is blocked, everyone else keeps going.",
 ];
 
 export function ArchitectureFlow() {
@@ -136,27 +136,26 @@ export function ArchitectureFlow() {
   const [phase, setPhase] = useState(reduce ? 3 : 0);
   useEffect(() => {
     if (reduce) return;
-    const t = setTimeout(() => setPhase((p) => (p + 1) % 4), phase === 3 ? 4200 : 3000);
+    const t = setTimeout(() => setPhase((p) => (p + 1) % 4), phase === 0 || phase === 3 ? 4600 : 3400);
     return () => clearTimeout(t);
   }, [phase, reduce]);
-  const GATE = 560;
+  const GATE = 540;
+  const START = 200;
+  const END = 845;
   const spotted = phase >= 2;
   const blocked = phase === 3;
-  const agentY = LANES[3].y;
+  const agentY = LANES[2].y;
+  const HIGH = "var(--data-high)";
 
   return (
     <div className="glass overflow-hidden p-2 sm:p-4">
       <div className="-mx-2 overflow-x-auto px-2 sm:mx-0 sm:px-0">
-        <svg viewBox="0 0 1000 380" className="h-auto w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Visitors reach your app through Vercel. Veyl sits beside Vercel, reads its logs, spots an AI hacking agent and has Vercel's firewall block it while everyone else gets through.">
+        <svg viewBox="0 0 1000 390" className="h-auto w-full min-w-[660px] sm:min-w-0" role="img" aria-label="An AI hacking agent's requests pass Vercel's firewall and reach your site. Veyl, beside Vercel, reads its logs, detects the agent and adds a rule so Vercel blocks it, while people and AI assistants keep going.">
           <defs>
             <linearGradient id="gate" x1="0" x2="0" y1="0" y2="1">
               <stop offset="0" stopColor="var(--steel)" stopOpacity="0.55" />
               <stop offset="1" stopColor="var(--steel)" stopOpacity="0.08" />
             </linearGradient>
-            <radialGradient id="veylGlow">
-              <stop offset="0" stopColor="var(--ice)" stopOpacity="0.35" />
-              <stop offset="1" stopColor="var(--ice)" stopOpacity="0" />
-            </radialGradient>
           </defs>
 
           {/* lanes */}
@@ -164,80 +163,98 @@ export function ArchitectureFlow() {
             const hot = "bad" in l && spotted;
             return (
               <g key={l.label}>
-                <text x={24} y={l.y + 4} fontSize={13} fontWeight={hot ? 600 : 400} fill={hot ? "var(--data-high)" : "var(--fg-2)"} style={{ transition: "fill .5s" }}>{l.label}</text>
-                <line x1={170} x2={860} y1={l.y} y2={l.y} stroke={hot ? "var(--data-high)" : "var(--line-2)"} strokeOpacity={hot ? 0.5 : 1} strokeDasharray="1 6" strokeLinecap="round" />
+                <text x={20} y={l.y + 5} fontSize={14} fontWeight={hot ? 600 : 500} fill={hot ? HIGH : "var(--fg-2)"} style={{ transition: "fill .5s" }}>{l.label}</text>
+                <line x1={START} x2={END + 20} y1={l.y} y2={l.y} stroke={hot ? HIGH : "var(--line-2)"} strokeOpacity={hot ? 0.55 : 1} strokeDasharray="1 6" strokeLinecap="round" />
               </g>
             );
           })}
 
-          {/* Vercel */}
-          <rect x={GATE - 34} y={118} width={68} height={232} rx={18} fill="var(--glass-2)" stroke="var(--line-2)" />
-          <rect x={GATE - 5} y={126} width={10} height={216} rx={5} fill="url(#gate)" />
-          <path d={`M${GATE} 358 l7 12 h-14 z`} fill="var(--fg-2)" />
-          <text x={GATE + 14} y={369} fontSize={12.5} fontWeight={600} fill="var(--fg-2)">Vercel</text>
+          {/* Vercel firewall */}
+          <rect x={GATE - 34} y={128} width={68} height={224} rx={18} fill="var(--glass-2)" stroke={blocked ? HIGH : "var(--line-2)"} strokeOpacity={blocked ? 0.6 : 1} style={{ transition: "stroke .5s" }} />
+          <rect x={GATE - 5} y={136} width={10} height={208} rx={5} fill="url(#gate)" />
+          <path d={`M${GATE - 44} 378 l7 -12 l7 12 z`} fill="var(--fg-2)" />
+          <text x={GATE - 32} y={377} fontSize={13} fontWeight={600} fill="var(--fg-2)">Vercel Firewall</text>
 
-          {/* app */}
-          <rect x={870} y={118} width={110} height={232} rx={18} fill="var(--glass-2)" stroke="var(--line-2)" />
-          <text x={925} y={238} textAnchor="middle" fontSize={13} fill="var(--fg-2)">Your site</text>
+          {/* your site */}
+          <rect x={870} y={128} width={110} height={224} rx={18} fill="var(--glass-2)" stroke="var(--line-2)" />
+          <text x={925} y={150} textAnchor="middle" fontSize={13} fill="var(--fg-2)">Your site</text>
+          <motion.text key={blocked ? "safe" : "in"} x={925} y={agentY + 5} textAnchor="middle" fontSize={12.5} fontWeight={600} fill={blocked ? "var(--fg-2)" : HIGH} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+            {blocked ? "✓ safe" : "⚠ got in"}
+          </motion.text>
 
           {/* traffic */}
           {LANES.map((l, li) =>
             [0, 1, 2].map((k) => {
               const bad = "bad" in l;
               const stop = bad && blocked;
+              const color = bad && spotted ? HIGH : "var(--silver)";
               return (
-                <motion.circle
+                <motion.g
                   key={`${li}-${k}-${stop}`}
-                  cy={l.y}
-                  r={bad ? 4 : 3.2}
-                  fill={bad && spotted ? "var(--data-high)" : "var(--silver)"}
-                  initial={{ cx: 175, opacity: 0 }}
-                  animate={stop ? { cx: [175, GATE - 40, GATE - 40], opacity: [0, 1, 0] } : { cx: [175, 865], opacity: [0, 1, 1, 0] }}
-                  transition={{ duration: stop ? 1.5 : 2.8, delay: k * 0.93 + li * 0.15, repeat: reduce ? 0 : Infinity, ease: "linear" }}
-                />
+                  initial={{ x: START, opacity: 0 }}
+                  animate={stop ? { x: [START, GATE - 44, GATE - 44], opacity: [0, 1, 0] } : { x: [START, END], opacity: [0, 1, 1, 0] }}
+                  transition={{ duration: stop ? 1.6 : 3, delay: k * 1 + li * 0.18, repeat: reduce ? 0 : Infinity, ease: "linear" }}
+                >
+                  <circle cx={0} cy={l.y} r={bad ? 4.5 : 3.5} fill={color} />
+                  {bad && <text x={0} y={l.y - 11} textAnchor="middle" fontSize={11} fontFamily="var(--font-mono, monospace)" fill={color}>{PROBES[k]}</text>}
+                </motion.g>
               );
             }),
           )}
 
-          {/* blocked at the edge */}
+          {/* blocked at the firewall */}
           {blocked && (
-            <motion.g initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} style={{ transformOrigin: `${GATE - 40}px ${agentY}px` }}>
-              <circle cx={GATE - 40} cy={agentY} r={13} fill="none" stroke="var(--data-high)" strokeWidth={1.5} />
-              <path d={`M${GATE - 45} ${agentY - 5} l10 10 M${GATE - 35} ${agentY - 5} l-10 10`} stroke="var(--data-high)" strokeWidth={1.8} strokeLinecap="round" />
-              <text x={GATE - 62} y={agentY - 18} textAnchor="end" fontSize={12} fontWeight={600} fill="var(--data-high)">blocked by Vercel</text>
+            <motion.g initial={{ opacity: 0, scale: 0.5 }} animate={{ opacity: 1, scale: 1 }} style={{ transformOrigin: `${GATE - 44}px ${agentY}px` }}>
+              <circle cx={GATE - 44} cy={agentY} r={14} fill="none" stroke={HIGH} strokeWidth={1.6} />
+              <path d={`M${GATE - 49} ${agentY - 5} l10 10 M${GATE - 39} ${agentY - 5} l-10 10`} stroke={HIGH} strokeWidth={2} strokeLinecap="round" />
+              <text x={GATE - 44} y={agentY + 34} textAnchor="middle" fontSize={12.5} fontWeight={600} fill={HIGH}>blocked</text>
             </motion.g>
           )}
 
-          {/* Veyl, off to the side */}
-          <circle cx={GATE} cy={44} r={80} fill="url(#veylGlow)" opacity={phase >= 1 ? 1 : 0.25} style={{ transition: "opacity .8s" }} />
-          <g transform={`translate(${GATE - 82} 22)`}>
-            <rect width={164} height={44} rx={22} fill="var(--glass-2)" stroke={phase >= 1 ? "var(--ice)" : "var(--glass-edge)"} strokeOpacity={phase >= 1 ? 0.5 : 1} />
-            <g transform="translate(16 10) scale(0.5)">
+          {/* Veyl, beside the path */}
+          <circle cx={GATE} cy={50} r={90} fill="var(--ice)" opacity={phase >= 1 ? 0.07 : 0.02} style={{ transition: "opacity .8s" }} />
+          <g transform={`translate(${GATE - 95} 26)`}>
+            <rect width={190} height={46} rx={23} fill="var(--glass-2)" stroke={phase >= 1 ? "var(--ice)" : "var(--glass-edge)"} strokeOpacity={phase >= 1 ? 0.55 : 1} style={{ transition: "stroke .5s" }} />
+            <g transform="translate(18 11) scale(0.5)">
               <path d="M5 9 L24 40 L43 9 H33 L24 25 L15 9 Z" fill="#c6e8f4" />
               <path d="M15 9 L24 25 L33 9 L24 15 Z" fill="#6193aa" />
             </g>
-            <text x={50} y={28} fontSize={14} fontWeight={600} fill="var(--fg)">veyl</text>
-            <text x={88} y={28} fontSize={11.5} fill="var(--fg-3)">off to the side</text>
+            <text x={52} y={29} fontSize={15} fontWeight={600} fill="var(--fg)">veyl</text>
+            <text x={94} y={29} fontSize={12} fill="var(--fg-3)">beside Vercel</text>
           </g>
 
           {/* logs up */}
-          <line x1={GATE - 18} x2={GATE - 18} y1={116} y2={68} stroke="var(--steel)" strokeDasharray="2 4" opacity={phase >= 1 ? 0.8 : 0.25} />
-          <text x={GATE - 28} y={96} textAnchor="end" fontSize={11.5} fill="var(--fg-3)">reads logs</text>
+          <line x1={GATE - 18} x2={GATE - 18} y1={126} y2={74} stroke="var(--steel)" strokeDasharray="2 4" opacity={phase >= 1 ? 0.9 : 0.25} />
+          <text x={GATE - 28} y={104} textAnchor="end" fontSize={12} fill={phase === 1 ? "var(--fg)" : "var(--fg-3)"}>reads logs</text>
           {phase >= 1 && [0, 1, 2].map((k) => (
-            <motion.circle key={`log-${k}`} cx={GATE - 18} r={2.4} fill="var(--ice)" initial={{ cy: 114, opacity: 0 }} animate={{ cy: [114, 70], opacity: [0, 1, 0] }} transition={{ duration: 1.1, delay: k * 0.37, repeat: Infinity, ease: "easeOut" }} />
+            <motion.circle key={`log-${k}`} cx={GATE - 18} r={2.6} fill="var(--ice)" initial={{ cy: 124, opacity: 0 }} animate={{ cy: [124, 76], opacity: [0, 1, 0] }} transition={{ duration: 1.1, delay: k * 0.37, repeat: Infinity, ease: "easeOut" }} />
           ))}
 
-          {/* block rule down */}
-          <line x1={GATE + 18} x2={GATE + 18} y1={68} y2={116} stroke="var(--data-high)" strokeWidth={1.5} opacity={blocked ? 1 : 0.15} style={{ transition: "opacity .5s" }} />
-          <text x={GATE + 28} y={96} fontSize={11.5} fill={blocked ? "var(--data-high)" : "var(--fg-3)"}>adds a block rule</text>
-          {blocked && <motion.circle cx={GATE + 18} r={3} fill="var(--data-high)" initial={{ cy: 70 }} animate={{ cy: [70, 114] }} transition={{ duration: 0.8, repeat: Infinity, ease: "easeIn" }} />}
+          {/* rule down */}
+          <line x1={GATE + 18} x2={GATE + 18} y1={74} y2={126} stroke={HIGH} strokeWidth={1.6} opacity={blocked ? 1 : 0.15} style={{ transition: "opacity .5s" }} />
+          <text x={GATE + 28} y={104} fontSize={12} fontWeight={blocked ? 600 : 400} fill={blocked ? HIGH : "var(--fg-3)"}>adds a block rule</text>
+          {blocked && <motion.circle cx={GATE + 18} r={3.2} fill={HIGH} initial={{ cy: 76 }} animate={{ cy: [76, 124] }} transition={{ duration: 0.8, repeat: Infinity, ease: "easeIn" }} />}
+
+          {/* the detection */}
+          {spotted && (
+            <motion.g initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.5 }}>
+              <path d={`M${GATE + 95} 49 H${GATE + 130}`} stroke={HIGH} strokeDasharray="2 3" />
+              <rect x={GATE + 130} y={12} width={300} height={74} rx={14} fill="var(--glass-2)" stroke={HIGH} strokeOpacity={0.5} />
+              <circle cx={GATE + 148} cy={34} r={4} fill={HIGH} />
+              <text x={GATE + 160} y={38} fontSize={13} fontWeight={600} fill={HIGH}>Attacker detected · high confidence</text>
+              <text x={GATE + 146} y={62} fontSize={11.5} fill="var(--fg-2)">secrets → source code → backups</text>
+              <text x={GATE + 146} y={77} fontSize={11.5} fill="var(--fg-3)">same visitor, new tactic after each miss</text>
+            </motion.g>
+          )}
         </svg>
       </div>
       <div className="flex flex-col gap-3 border-t border-line px-3 pt-3 sm:flex-row sm:items-center sm:justify-between">
-        <motion.p key={phase} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="text-[14px] text-fg">{STEPS[phase]}</motion.p>
-        <div className="flex gap-1.5" role="tablist" aria-label="Steps">
+        <motion.p key={phase} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="text-[14.5px] text-fg">
+          <span className="mr-2 font-mono text-[12px] text-fg-3">{phase + 1}/4</span>{STEPS[phase]}
+        </motion.p>
+        <div className="flex shrink-0 gap-1.5" role="tablist" aria-label="Steps">
           {STEPS.map((s, i) => (
-            <button key={s} role="tab" aria-selected={phase === i} aria-label={`Step ${i + 1}`} onClick={() => setPhase(i)} className={`grid size-7 place-items-center rounded-full font-mono text-[11px] transition-colors ${phase === i ? "bg-accent-soft text-fg ring-1 ring-line-2" : "text-fg-3 hover:text-fg"}`}>{i + 1}</button>
+            <button key={s} role="tab" aria-selected={phase === i} aria-label={`Step ${i + 1}`} onClick={() => setPhase(i)} className={`h-1.5 rounded-full transition-all duration-500 ${phase === i ? "w-8 bg-fg" : "w-4 bg-line-2 hover:bg-fg-3"}`} />
           ))}
         </div>
       </div>

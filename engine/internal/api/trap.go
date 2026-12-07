@@ -32,15 +32,20 @@ func (s *Server) trapCheck(w http.ResponseWriter, r *http.Request, p principal) 
 		return
 	}
 	trap := sensor.TrapPath(rec.ID)
-	found, err := robotsHasTrap(r.Context(), body.Site, trap)
+	robots, err := fetchRobots(r.Context(), body.Site)
 	if err != nil {
 		writeErr(w, 422, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"armed": found, "trap": trap})
+	// kit: the veyl-decoys package also lists its spec, so that line means the files were added too.
+	writeJSON(w, 200, map[string]any{
+		"armed": robotsContains(strings.NewReader(robots), trap),
+		"kit":   robotsContains(strings.NewReader(robots), trap+"/openapi.json"),
+		"trap":  trap,
+	})
 }
 
-func robotsHasTrap(ctx context.Context, site, trap string) (bool, error) {
+func fetchRobots(ctx context.Context, site string) (string, error) {
 	site = strings.TrimSpace(site)
 	if !strings.Contains(site, "://") {
 		site = "https://" + site
@@ -51,7 +56,7 @@ func robotsHasTrap(ctx context.Context, site, trap string) (bool, error) {
 		host = u.Hostname()
 	}
 	if host == "" || net.ParseIP(host) != nil || !strings.Contains(host, ".") {
-		return false, errors.New("enter your site's domain, e.g. example.com")
+		return "", errors.New("enter your site's domain, e.g. example.com")
 	}
 	c := &http.Client{
 		Timeout:   8 * time.Second,
@@ -67,13 +72,14 @@ func robotsHasTrap(ctx context.Context, site, trap string) (bool, error) {
 	req.Header.Set("User-Agent", "Veyl-trap-check")
 	res, err := c.Do(req)
 	if err != nil {
-		return false, fmt.Errorf("could not fetch https://%s/robots.txt", host)
+		return "", fmt.Errorf("could not fetch https://%s/robots.txt", host)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return false, fmt.Errorf("https://%s/robots.txt answered %d. Create the file with the line in it", host, res.StatusCode)
+		return "", fmt.Errorf("https://%s/robots.txt answered %d. Create the file with the line in it", host, res.StatusCode)
 	}
-	return robotsContains(io.LimitReader(res.Body, 512<<10), trap), nil
+	b, err := io.ReadAll(io.LimitReader(res.Body, 512<<10))
+	return string(b), err
 }
 
 // robotsContains reports a Disallow line for the decoy (any group, any case, comments ignored).

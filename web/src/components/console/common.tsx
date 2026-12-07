@@ -3,7 +3,7 @@
 import { Check, Copy, Crosshair } from "@/components/brand/icons";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Badge, Button, Glass, Skeleton } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/console";
@@ -91,18 +91,34 @@ const TRAIL = [
 export function TrapCard({ path, installed, projectId }: { path: string; installed: boolean; projectId: string }) {
   const toast = useToast();
   const [site, setSite] = useState("");
-  const [armed, setArmed] = useState<boolean>();
+  const [found, setFound] = useState<{ armed: boolean; kit: boolean }>();
   const [busy, setBusy] = useState(false);
-  const check = async () => {
+  const saved = `veyl-decoy-site:${projectId}`;
+  const check = async (domain: string, quiet = false) => {
     setBusy(true);
     try {
-      setArmed((await api<{ armed: boolean }>(`/api/v1/projects/${projectId}/trap/check`, { method: "POST", body: JSON.stringify({ site }) })).armed);
+      setFound(await api<{ armed: boolean; kit: boolean }>(`/api/v1/projects/${projectId}/trap/check`, { method: "POST", body: JSON.stringify({ site: domain }) }));
+      try { localStorage.setItem(saved, domain); } catch {}
     } catch (e) {
-      toast({ title: "Could not check robots.txt", body: e instanceof Error ? e.message : String(e), tone: "warning" });
+      if (!quiet) toast({ title: "Could not check robots.txt", body: e instanceof Error ? e.message : String(e), tone: "warning" });
     } finally {
       setBusy(false);
     }
   };
+  // Re-check the last domain on every visit, so the card shows on its own whether the decoys are live.
+  useEffect(() => {
+    let last = "";
+    try { last = localStorage.getItem(saved) ?? ""; } catch {}
+    setSite(last);
+    setFound(undefined);
+    if (last) void check(last, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saved]);
+  const armed = found?.armed;
+  const status = !found ? (busy ? <Badge tone="muted">checking your site…</Badge> : <Badge tone="outline">optional · one command</Badge>)
+    : found.kit ? <Badge tone="veyl" dot>{installed ? "live" : "on your site · rule missing"}</Badge>
+    : found.armed ? <Badge tone="neutral" dot>robots line only</Badge>
+    : <Badge tone="muted" dot>not on your site yet</Badge>;
   const cmd = `npx veyl-decoys ${path}`;
   const line = `Disallow: ${path}/`;
   // For the owner's AI coding assistant: short, and it says the fake secrets are meant to be there,
@@ -114,7 +130,7 @@ export function TrapCard({ path, installed, projectId }: { path: string; install
     <Glass className="p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="flex items-center gap-2 text-[14px] font-medium"><Crosshair className="size-4 text-veyl" /> Decoys for attack bots and AI agents</p>
-        <Badge tone="outline">optional · one command</Badge>
+        {status}
       </div>
       <p className="mt-1.5 max-w-2xl text-[12.5px] leading-relaxed text-fg-3">
         A fake internal API hidden on your site. Real visitors never see it, and Google and honest AI crawlers are told to stay out. Attack bots and AI pentest agents go looking for exactly this, so they follow the trail, waste their time on fake data, and Veyl catches every request they make.
@@ -148,13 +164,13 @@ export function TrapCard({ path, installed, projectId }: { path: string; install
         <li className="flex gap-3">
           <span className={step}>3</span>
           <div className="min-w-0 flex-1">
-            <p className="text-fg">Check it is live:</p>
-            <form onSubmit={(e) => { e.preventDefault(); void check(); }} className="mt-1.5 flex flex-wrap items-center gap-2">
-              <input id="decoy-site" value={site} onChange={(e) => { setSite(e.target.value); setArmed(undefined); }} required placeholder="yoursite.com" aria-label="Your site's domain" className="h-8 w-48 rounded-[10px] bg-transparent px-3 text-[12.5px] ring-1 ring-line-2 outline-none focus:ring-steel" />
+            <p className="text-fg">Check it is live. Veyl remembers your domain and checks again each time you open this page.</p>
+            <form onSubmit={(e) => { e.preventDefault(); void check(site); }} className="mt-1.5 flex flex-wrap items-center gap-2">
+              <input id="decoy-site" value={site} onChange={(e) => { setSite(e.target.value); setFound(undefined); }} required placeholder="yoursite.com" aria-label="Your site's domain" className="h-8 w-48 rounded-[10px] bg-transparent px-3 text-[12.5px] ring-1 ring-line-2 outline-none focus:ring-steel" />
               <Button size="sm" type="submit" disabled={busy || !site}>{busy ? "Checking…" : "Check it is live"}</Button>
               {armed === true && (
                 <motion.span initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-veyl">
-                  <Check className="size-3.5" /> {installed ? "Armed. Veyl is watching the decoys." : "Found. Press Reconcile on the sensor rules to arm it."}
+                  <Check className="size-3.5" /> {!installed ? "Found. Press Reconcile on the sensor rules to arm it." : found?.kit ? "Live. Veyl is watching the decoys." : "Robots line found, but not the decoy files. Run the command above to add them."}
                 </motion.span>
               )}
               {armed === false && <span className="text-[12.5px] text-fg-3">Not in robots.txt yet. Deploy the change, then check again.</span>}
