@@ -125,6 +125,7 @@ GET    /api/v1/incidents[?confidence=&delta=]
 GET    /api/v1/incidents/{id}              evidence + timeline
 POST   /api/v1/incidents/{id}/label        malicious | legitimate | uncertain
 POST   /api/v1/incidents/{id}/block        deny the source for 1h, any mode
+DELETE /api/v1/incidents/{id}              remove a (test) incident, forget its source, unblock it
 GET    /api/v1/delta                       Protection Delta report
 POST   /api/v1/mitigations/{id}/approve|reject|rollback
 GET    /api/v1/audit, /api/v1/audit/verify

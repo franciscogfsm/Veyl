@@ -76,6 +76,7 @@ type Store interface {
 	PutIncident(model.Incident) error
 	ListIncidents(tenant, project string, from, to time.Time, limit int) ([]model.Incident, error) // newest first; zero to = now
 	GetIncident(tenant, id string) (model.Incident, error)
+	DeleteIncident(tenant, id string) error
 	PutTraffic(tenant, project string, mins []telemetry.TrafficMinute) error
 	Traffic(project string, from, to time.Time, step time.Duration) ([]telemetry.TrafficMinute, error) // summed per step
 	PutMitigation(model.Mitigation) error
@@ -232,6 +233,15 @@ func (m *Memory) MitigationHistory(tenant, project string, from, to time.Time, l
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+func (m *Memory) DeleteIncident(tenant, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if i, ok := m.incs[id]; ok && i.TenantID == tenant {
+		delete(m.incs, id)
+	}
+	return nil
 }
 
 func (m *Memory) GetIncident(tenant, id string) (model.Incident, error) {

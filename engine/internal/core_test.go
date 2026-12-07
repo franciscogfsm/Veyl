@@ -208,3 +208,26 @@ func TestVerifiedCrawlerNeverRecommended(t *testing.T) {
 		t.Fatal("identical evidence from an unverified source must be recommended")
 	}
 }
+
+func TestForgetIncident(t *testing.T) {
+	e := detect.New(detect.DefaultConfig())
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	obs := []model.Observation{{ProjectID: "p", Source: "192.0.2.50", Kind: model.KindSensor, Family: "traversal_injection",
+		Outcome: model.OutcomeLogged, Count: 60, Start: t0, End: t0.Add(time.Minute)}}
+	incs := e.Process("t", "p", obs, t0.Add(2*time.Minute))
+	if len(incs) != 1 {
+		t.Fatal("expected an incident")
+	}
+	e.Forget("p", "192.0.2.50", incs[0].ID)
+	if len(e.Incidents("p")) != 0 {
+		t.Fatal("deleted incident still listed")
+	}
+	// The source starts from zero: one more payload is not enough for high again.
+	one := []model.Observation{{ProjectID: "p", Source: "192.0.2.50", Kind: model.KindSensor, Family: "traversal_injection",
+		Outcome: model.OutcomeLogged, Count: 1, Start: t0.Add(3 * time.Minute), End: t0.Add(3 * time.Minute)}}
+	for _, i := range e.Process("t", "p", one, t0.Add(4*time.Minute)) {
+		if i.Confidence == model.ConfHigh {
+			t.Fatal("forgotten evidence came back")
+		}
+	}
+}

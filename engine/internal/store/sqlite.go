@@ -469,6 +469,12 @@ func (s *SQLite) ListMitigations() ([]model.Mitigation, error) {
 	return out, rows.Err()
 }
 
+func (s *SQLite) DeleteIncident(tenant, id string) error {
+	s.flush() // a queued write must not bring it back
+	_, err := s.w.Exec(`DELETE FROM incidents WHERE id = ? AND tenant_id = ?`, id, tenant)
+	return err
+}
+
 // ListIncidents returns the tenant's stored incidents last seen in [from, to), newest first.
 // project "" means every project; a zero to means now.
 func (s *SQLite) ListIncidents(tenant, project string, from, to time.Time, limit int) ([]model.Incident, error) {

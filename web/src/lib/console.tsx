@@ -39,6 +39,7 @@ export interface ConsoleState {
     setMode: (m: Mode) => Promise<void>;
     approve: (id: string) => Promise<void>;
     block: (incidentId: string) => Promise<void>;
+    deleteIncident: (incidentId: string) => Promise<void>;
     reject: (id: string) => Promise<void>;
     rollback: (id: string) => Promise<void>;
     kill: () => Promise<void>;
@@ -150,6 +151,7 @@ function DemoProvider({ base, children }: { base: string; children: ReactNode })
         },
         approve: async (id) => { setMitStatus((x) => ({ ...x, [id]: "applied" })); local("Mitigation applied", "Demo: the veyl:enforce rule would now include this source."); },
         block: async () => local("Blocked for 1 hour", "Demo: Vercel would now deny this source."),
+        deleteIncident: async () => local("Incident deleted", "Demo: the live engine removes it and unblocks its source."),
         reject: async (id) => { setMitStatus((x) => ({ ...x, [id]: "rejected" })); local("Mitigation rejected"); },
         rollback: async (id) => { setMitStatus((x) => ({ ...x, [id]: "rolled_back" })); local("Unblocked"); },
         kill: async () => { setKilled(true); setModeState("shadow"); toast({ title: "Kill switch engaged", body: "Demo: Veyl rules disabled, project back in Shadow Mode.", tone: "danger" }); },
@@ -319,6 +321,7 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
         setMode: (m) => run(`Mode: ${m}`, () => post(`${P}/mode`, { mode: m }, "PUT")),
         approve: (id) => run("Mitigation applied", () => post(`/api/v1/mitigations/${id}/approve`)),
         block: (id) => run("Blocked for 1 hour", () => post(`/api/v1/incidents/${encodeURIComponent(id)}/block`)),
+        deleteIncident: (id) => run("Incident deleted", () => post(`/api/v1/incidents/${encodeURIComponent(id)}`, undefined, "DELETE")),
         reject: (id) => run("Mitigation rejected", () => post(`/api/v1/mitigations/${id}/reject`)),
         rollback: (id) => run("Unblocked", () => post(`/api/v1/mitigations/${id}/rollback`)),
         kill: () => run("Kill switch engaged", () => post(`${P}/killswitch`)),

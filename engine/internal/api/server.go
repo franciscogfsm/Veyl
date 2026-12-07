@@ -126,6 +126,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/incidents/{id}", auth(s.getIncident))
 	mux.HandleFunc("POST /api/v1/incidents/{id}/label", auth(s.label))
 	mux.HandleFunc("POST /api/v1/incidents/{id}/block", auth(s.blockIncident))
+	mux.HandleFunc("DELETE /api/v1/incidents/{id}", auth(s.deleteIncident))
 	mux.HandleFunc("POST /api/v1/incidents/{id}/explain", auth(s.explainIncident))
 	mux.HandleFunc("GET /api/v1/ai", auth(s.aiSettings))
 	mux.HandleFunc("PUT /api/v1/ai", auth(s.setAI))
@@ -612,6 +613,30 @@ func (s *Server) label(w http.ResponseWriter, r *http.Request, p principal) {
 	_ = s.Store.PutIncident(updated)
 	s.auditLog(p, i.ProjectID, "incident.labelled", map[string]string{"incident": i.ID, "label": string(body.Label)})
 	writeJSON(w, 200, updated)
+}
+
+// deleteIncident removes an incident (a test, say) and lifts any live block on its source.
+func (s *Server) deleteIncident(w http.ResponseWriter, r *http.Request, p principal) {
+	i, ok := s.findIncident(p, r.PathValue("id"))
+	if !ok {
+		writeErr(w, 404, "incident not found")
+		return
+	}
+	for _, m := range s.Eng.Mit.List(p.tenant, i.ProjectID) {
+		if m.Source == i.Source && (m.Status == model.MitApplied || m.Status == model.MitApproved) {
+			if err := s.Eng.Mit.Rollback(r.Context(), m.ID, p.user); err != nil {
+				writeErr(w, statusFor(err), "could not unblock the source first: "+err.Error())
+				return
+			}
+		}
+	}
+	s.Eng.Detect.Forget(i.ProjectID, i.Source, i.ID)
+	if err := s.Store.DeleteIncident(p.tenant, i.ID); err != nil {
+		writeErr(w, 500, "delete failed")
+		return
+	}
+	s.auditLog(p, i.ProjectID, "incident.deleted", map[string]string{"incident": i.ID, "source": i.Source})
+	writeJSON(w, 200, map[string]string{"deleted": i.ID})
 }
 
 // blockIncident denies the incident's source for one TTL, in any mode, on a person's say-so.

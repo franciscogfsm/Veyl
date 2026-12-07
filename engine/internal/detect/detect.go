@@ -1376,6 +1376,23 @@ func (e *Engine) Label(projectID, src string, l model.Label, now time.Time) (mod
 	return clone(inc), true
 }
 
+// Forget drops one incident. When it is the source's live incident, everything the engine
+// learned about that source goes too, so the same evidence does not rebuild it on the next batch.
+func (e *Engine) Forget(projectID, src, id string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	p := e.projects[projectID]
+	if p == nil || p.sources[src] == nil {
+		return
+	}
+	s := p.sources[src]
+	if s.incident != nil && s.incident.ID == id {
+		delete(p.sources, src)
+		return
+	}
+	s.past = slices.DeleteFunc(s.past, func(i *model.Incident) bool { return i.ID == id })
+}
+
 // Incidents returns snapshots of all incidents for a project (open and closed in memory).
 func (e *Engine) Incidents(projectID string) []model.Incident {
 	e.mu.Lock()
