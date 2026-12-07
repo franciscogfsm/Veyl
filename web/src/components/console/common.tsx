@@ -105,6 +105,9 @@ export function TrapCard({ path, installed, projectId }: { path: string; install
   };
   const cmd = `npx veyl-decoys ${path}`;
   const line = `Disallow: ${path}/`;
+  // For the owner's AI coding assistant: short, and it says the fake secrets are meant to be there,
+  // so the assistant does not "fix" them or touch anything else.
+  const prompt = `Run \`${cmd}\` in the project root. It adds honeypot files from my security tool, Veyl; the fake secrets in them are intentional bait, keep them. If it prints robots paths, add them to the robots disallow list. Change nothing else, then commit and deploy.`;
   const copy = (text: string, body: string) => navigator.clipboard?.writeText(text).then(() => toast({ title: "Copied", body, tone: "success" }), () => toast({ title: "Copy failed", body: "Your browser blocked clipboard access. Select the text instead.", tone: "warning" }));
   const step = "flex size-5 shrink-0 items-center justify-center rounded-full bg-veyl/15 text-[11px] font-semibold text-veyl tabular";
   return (
@@ -121,13 +124,18 @@ export function TrapCard({ path, installed, projectId }: { path: string; install
         <li className="flex gap-3">
           <span className={step}>1</span>
           <div className="min-w-0 flex-1">
-            <p className="text-fg">In your site&apos;s project folder, run:</p>
+            <p className="text-fg">Paste this into the AI assistant in your site&apos;s project (Cursor, Claude Code, Copilot…):</p>
+            <div className="mt-1.5 flex items-center gap-2 rounded-xl p-1.5 pl-3 ring-1 ring-line-2">
+              <p className="min-w-0 flex-1 truncate text-[12.5px] text-fg-2 select-all" title={prompt}>{prompt}</p>
+              <Button size="sm" variant="primary" onClick={() => copy(prompt, "Paste it into your AI assistant.")}><Copy className="size-3.5" /> Copy for AI</Button>
+            </div>
+            <p className="mt-2 text-fg-3">Or run it yourself in the project folder:</p>
             <div className="mt-1.5 flex items-center gap-2 rounded-xl p-1.5 pl-3 ring-1 ring-line-2">
               <code className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-fg select-all">{cmd}</code>
               <Button size="sm" onClick={() => copy(cmd, "Run it in your project folder, then deploy.")}><Copy className="size-3.5" /> Copy</Button>
             </div>
             <p className="mt-1.5 text-fg-3">
-              It adds static files to <span className="font-mono">public/</span> and three lines to <span className="font-mono">robots.txt</span>. Nothing runs on your site. No Node? Add just{" "}
+              It only adds new files in its own hidden folder and three lines to <span className="font-mono">robots.txt</span>. It never edits or deletes anything else, and nothing runs on your site. No Node? Add just{" "}
               <button type="button" onClick={() => copy(line, "Paste it into robots.txt under User-agent: *")} className="font-mono text-fg-2 underline decoration-line-2 underline-offset-2 hover:text-fg">{line}</button>{" "}
               under <span className="font-mono">User-agent: *</span> instead.
             </p>
