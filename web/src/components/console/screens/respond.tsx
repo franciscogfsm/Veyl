@@ -172,7 +172,7 @@ export function Policies() {
             ))}
           </ul>
         </Panel>
-        <Panel title="Guards" sub="Native deny rules for high-precision probes. Your allowlist and verified search and AI crawlers are always excluded.">
+        <Panel title="Guards" sub="Native deny rules for high-precision probes. Your allowlist is always excluded. Guards that block the source for a while also spare verified search and AI crawlers.">
           <div className="mb-1 flex flex-wrap items-center gap-2 text-[12px] text-fg-3">
             Action
             {["request", "15m", "1h", "6h"].map((d) => (

@@ -336,8 +336,23 @@ func TestGuardsSpareVerifiedCrawlers(t *testing.T) {
 				excluded += len(vals)
 			}
 		}
-		if excluded != 201 { // allowlist entry + 200 crawler ranges, none truncated
-			t.Fatalf("guard excludes %d ranges, want 201", excluded)
+		if excluded != 1 { // request-only: the allowlist entry only, no crawler ranges (config size)
+			t.Fatalf("request-only guard excludes %d ranges, want 1", excluded)
+		}
+	}
+	persistent, err := m.PromoteGuard(context.Background(), "p1", "source_disclosure", "1h", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range persistent.ConditionGroup {
+		excluded := 0
+		for _, c := range g.Conditions {
+			if c.Type == "ip_address" && c.Neg {
+				excluded += len(c.Value.([]string))
+			}
+		}
+		if excluded != 201 { // a source-blocking guard must spare every verified crawler range
+			t.Fatalf("persistent guard excludes %d ranges, want 201", excluded)
 		}
 	}
 	if Guards(&vercel.Config{Rules: []vercel.Rule{r}})["secrets"] != sensor.GuardRequestOnly {

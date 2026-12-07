@@ -373,7 +373,7 @@ func GuardRule(f Family, duration string, active bool, exclude []string) vercel.
 	}
 	r := vercel.Rule{
 		Name:           GuardPrefix + f.ID,
-		Description:    "Veyl guard: denies " + f.Title + " requests only; the source is not blocked. Allowlist and verified crawlers excluded.",
+		Description:    "Veyl guard: denies " + f.Title + " requests only; the source is not blocked. Allowlist excluded.",
 		Active:         active,
 		ConditionGroup: groups,
 		Action:         vercel.RuleAction{Mitigate: &vercel.Mitigate{Action: "deny"}},

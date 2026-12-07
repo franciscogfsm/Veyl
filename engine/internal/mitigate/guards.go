@@ -35,7 +35,7 @@ func (m *Manager) PromoteGuard(ctx context.Context, projectID, family, duration,
 		m.mu.Unlock()
 		return vercel.Rule{}, ErrKilled
 	}
-	fw, pid, tenant, limit, allow := p.fw, p.providerID, p.tenant, p.policy.RuleLimit, m.guardExclude(p)
+	fw, pid, tenant, limit, allow := p.fw, p.providerID, p.tenant, p.policy.RuleLimit, m.guardExclude(p, duration)
 	m.mu.Unlock()
 	cfg, err := fw.GetConfig(ctx, pid)
 	if err != nil {
@@ -117,13 +117,17 @@ func (m *Manager) resyncGuardAllowlist(ctx context.Context, projectID, actor str
 		m.mu.Unlock()
 		return nil
 	}
-	allow := m.guardExclude(p)
+	reqOnly, persistent := m.guardExclude(p, sensor.GuardRequestOnly), m.guardExclude(p, "1h")
 	m.mu.Unlock()
 	return m.forRules(ctx, projectID, actor, "guard.allowlist_synced", func(r vercel.Rule) *vercel.PatchOp {
 		fam, ok := strings.CutPrefix(r.Name, sensor.GuardPrefix)
 		f, known := sensor.Get(fam)
 		if !ok || !known || r.Action.Mitigate == nil {
 			return nil
+		}
+		allow := reqOnly
+		if guardDuration(r) != sensor.GuardRequestOnly {
+			allow = persistent
 		}
 		want := sensor.GuardRule(f, guardDuration(r), r.Active, allow)
 		return &vercel.PatchOp{Action: "rules.update", ID: r.ID, Value: want}
@@ -142,10 +146,13 @@ func (m *Manager) ResyncGuards(ctx context.Context, projectID string) error {
 	return m.resyncGuardAllowlist(ctx, projectID, "engine")
 }
 
-// guardExclude is the project allowlist plus verified crawler ranges. Caller holds m.mu.
-func (m *Manager) guardExclude(p *project) []string {
+// guardExclude is the project allowlist, plus verified crawler ranges for persistent guards. Caller holds m.mu.
+func (m *Manager) guardExclude(p *project, duration string) []string {
 	out := prefixStrings(p.policy.Allowlist)
-	if m.CrawlerRanges != nil {
+	// A request-only guard denies that one request and never bans the source, so a crawler on a probe
+	// path only loses a 404 it had no use for. Copying ~3,000 crawler ranges into every condition group
+	// also overflows Vercel's 400 KB firewall config limit, so only persistent guards carry them.
+	if duration != sensor.GuardRequestOnly && m.CrawlerRanges != nil {
 		out = append(out, m.CrawlerRanges()...)
 	}
 	return out
