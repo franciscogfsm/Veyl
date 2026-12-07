@@ -622,10 +622,11 @@ type connectionView struct {
 	TeamID    string    `json:"teamId"`
 	Label     string    `json:"label"`
 	CreatedAt time.Time `json:"createdAt"`
+	Usable    bool      `json:"usable"` // decrypts with the current key (false after a key change)
 }
 
 func viewConn(c store.Connection) connectionView {
-	return connectionView{c.ID, c.Access, c.Method, c.TeamID, c.Label, c.CreatedAt}
+	return connectionView{ID: c.ID, Access: c.Access, Method: c.Method, TeamID: c.TeamID, Label: c.Label, CreatedAt: c.CreatedAt}
 }
 
 func (s *Server) listConnections(w http.ResponseWriter, r *http.Request, p principal) {
@@ -636,7 +637,10 @@ func (s *Server) listConnections(w http.ResponseWriter, r *http.Request, p princ
 	}
 	out := []connectionView{}
 	for _, c := range cs {
-		out = append(out, viewConn(c))
+		v := viewConn(c)
+		_, err := s.Keys.Open(c.Sealed, c.ID)
+		v.Usable = err == nil
+		out = append(out, v)
 	}
 	writeJSON(w, 200, out)
 }

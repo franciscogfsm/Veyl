@@ -75,7 +75,7 @@ export function Health() {
     <>
       <PageHeader title="Integration health" description="Veyl depends on the provider's documented APIs. This screen shows exactly what is working and what is limited." />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Glass className="p-5"><Stat label="Newest matched telemetry" value={h.freshnessLagNs / 1e9} format={(v) => (v < 120 ? `${Math.round(v)}s ago` : `${Math.round(v / 60)}m ago`)} hint="Provider delay is about 60s. Quiet projects show older windows." /></Glass>
+        <Glass className="p-5"><Stat label="Newest matched telemetry" value={Math.max(0, h.freshnessLagNs / 1e9)} format={(v) => (v < 1 ? "live" : v < 120 ? `${Math.round(v)}s ago` : `${Math.round(v / 60)}m ago`)} hint="Provider delay is about 60s. Quiet projects show older windows." /></Glass>
         <Glass className="p-5"><Stat label="Poll interval" value={h.intervalNs / 1e9} format={(v) => `${Math.round(v)}s`} hint="Adaptive: 30s to 5m" /></Glass>
         <Glass className="p-5"><Stat label="Provider API calls" value={h.api.calls} hint={`${h.api.throttled} throttled${h.api.remaining >= 0 ? ` · ${h.api.remaining} left in window` : ""}`} /></Glass>
         <Glass className="p-5"><Stat label="Rows in last poll" value={h.rowsLastPoll} hint="Policy-level aggregates" /></Glass>

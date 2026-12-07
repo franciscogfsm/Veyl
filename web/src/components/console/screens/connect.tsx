@@ -29,10 +29,14 @@ export function Connect() {
   const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
   const [viaToken, setViaToken] = useState(false);
   const [oauthOn, setOauthOn] = useState({ read: true, write: true });
+  const [saved, setSaved] = useState<{ id: string; method: string; label: string; createdAt: string }>(); // newest usable read access
   const demo = c.kind === "demo";
 
   useEffect(() => {
     if (!demo) api<{ oauth?: { read: boolean; write: boolean } }>("/api/v1/auth/config").then((r) => r.oauth && setOauthOn(r.oauth)).catch(() => {});
+    if (!demo) api<{ id: string; access: string; method: string; label: string; createdAt: string; usable: boolean }[]>("/api/v1/connections")
+      .then((cs) => setSaved(cs.filter((x) => x.usable && x.access === "read").sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]))
+      .catch(() => {});
   }, [demo]);
 
   // Write access granted (token, or return from Vercel's consent screen): attach it to the project, then install sensors.
@@ -115,6 +119,12 @@ export function Connect() {
             <Glass className="p-6">
               <p className="text-[15px] font-medium">Authorize read-only access</p>
               <p className="mt-1 text-[13px] leading-relaxed text-fg-3">Veyl requests <b className="font-medium text-fg-2">Firewall: Read Only</b>. It can read firewall events and configuration. It cannot change anything.</p>
+              {saved && (
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl p-3 ring-1 ring-steel/50">
+                  <span className="text-[13px]"><span className="font-medium">Use your saved Vercel access</span><span className="text-fg-3"> · {saved.label || "Vercel"}, added {saved.createdAt.slice(0, 10)}</span></span>
+                  <Button variant="primary" onClick={() => { setViaToken(saved.method === "token"); setConn(saved.id); }}><Plug className="size-3.5" /> Continue</Button>
+                </div>
+              )}
               {oauthOn.read && <Button variant="primary" size="lg" className="mt-5 w-full sm:w-auto" disabled={busy} onClick={() => oauth("read")}><Plug className="size-4" /> Connect Vercel</Button>}
               <details className="mt-6 text-[13px]" open={!oauthOn.read}>
                 <summary className="cursor-pointer text-fg-2">{oauthOn.read ? "Use an access token instead" : "Paste a Vercel access token"}</summary>

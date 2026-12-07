@@ -20,6 +20,7 @@ const D = {
   Copy: ["M8.5 8.5 H20 V20 H8.5 Z", "M15.5 8.5 V4 H4 V15.5 H8.5"],
   CreditCard: ["M2.5 5.5 H21.5 V18.5 H2.5 Z", "M2.5 10 H21.5", "M6 14.5 H10"],
   Crosshair: ["M12 7 L17 12 L12 17 L7 12 Z", "M12 2.5 V6", "M12 18 V21.5", "M2.5 12 H6", "M18 12 H21.5", "M12 12 V12.1"],
+  Download: ["M12 3.5 V15", "M7 10.5 L12 15.5 L17 10.5", "M4 20.5 H20"],
   Eye: ["M2 12 L8 6 H16 L22 12 L16 18 H8 Z", "M12 9 L15 12 L12 15 L9 12 Z"],
   FileClock: ["M10.5 21.5 H4.5 V2.5 H14 L19 7.5 V10", "M14 2.5 V7.5 H19", "M13 17 A4 4 0 1 0 21 17 A4 4 0 1 0 13 17 Z", "M17 15 V17 L18.5 18.5"],
   FileLock2: ["M9.5 21.5 H4.5 V2.5 H14 L19 7.5 V11", "M14 2.5 V7.5 H19", "M12 15.5 H20.5 V21.5 H12 Z", "M14 15.5 V12.5 H18.5 V15.5"],
@@ -85,6 +86,7 @@ export const Container = make("Container");
 export const Copy = make("Copy");
 export const CreditCard = make("CreditCard");
 export const Crosshair = make("Crosshair");
+export const Download = make("Download");
 export const Eye = make("Eye");
 export const FileClock = make("FileClock");
 export const FileLock2 = make("FileLock2");

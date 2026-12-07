@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowUpRight, Play } from "@/components/brand/icons";
+import { ArrowUpRight, Download, Play } from "@/components/brand/icons";
 import Link from "next/link";
 import { AreaChart, Bar, DeltaFlow, Legend } from "@/components/charts/charts";
 import { ConfBadge, DeltaBadge, Loading, PageHeader, TextLink, activitySeries } from "@/components/console/common";
-import { Badge, ButtonLink, Glass, Panel, Stat } from "@/components/ui/primitives";
+import { Badge, Button, ButtonLink, Glass, Panel, Stat } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
 import { ago, dur, fam, n } from "@/lib/format";
 import type { DeltaReport, Health } from "@/lib/types";
@@ -51,7 +51,10 @@ export function Overview() {
       <PageHeader
         title="Overview"
         description={c.kind === "demo" ? "A 130-minute synthetic scenario, processed by the real Veyl engine. Your firewall's outcomes and Veyl's detections, side by side." : <LiveStatus h={h} now={c.now} healthHref={c.base + "/health"} />}
-        actions={replay && <ButtonLink href={`${c.base}/replay/${replay.id}`} variant="primary"><Play className="size-3.5" /> Replay latest attack</ButtonLink>}
+        actions={<>
+          <Button onClick={() => exportReport(c)}><Download className="size-3.5" /> Export report</Button>
+          {replay && <ButtonLink href={`${c.base}/replay/${replay.id}`} variant="primary"><Play className="size-3.5" /> Replay latest attack</ButtonLink>}
+        </>}
       />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Glass className="p-5"><Stat label="Missed by your firewall" value={Math.max(0, d.additionalIncidents)} tone="veyl" hint="Medium or high confidence, allowed through at least in part" /></Glass>
@@ -94,7 +97,7 @@ export function Overview() {
               <div className="mb-1.5 flex justify-between text-fg-3"><span>Custom rule capacity</span><span className="tabular text-fg-2">{h?.rulesUsed ?? 0} / {h?.ruleLimit ?? 40}</span></div>
               <Bar value={h?.rulesUsed ?? 0} max={h?.ruleLimit ?? 40} color="var(--steel)" />
             </div>
-            <div className="flex justify-between"><span className="text-fg-3">Newest matched telemetry</span><span className="tabular">{h ? dur(h.freshnessLagNs) : "—"}</span></div>
+            <div className="flex justify-between"><span className="text-fg-3">Newest matched telemetry</span><span className="tabular">{h ? (h.freshnessLagNs <= 0 ? "live" : dur(h.freshnessLagNs)) : "—"}</span></div>
             <div className="flex justify-between"><span className="text-fg-3">Adaptive poll interval</span><span className="tabular">{h ? dur(h.intervalNs) : "—"}</span></div>
             <div>
               <p className="mb-2 text-fg-3">Log-only sensors</p>
@@ -130,4 +133,16 @@ function LiveStatus({ h, now, healthHref }: { h?: Health; now: Date; healthHref:
       {first ? "Checking your firewall for the first time. Results in about a minute." : `Watching. Last check ${ago(h.lastSuccess, now)}.`}
     </span>
   );
+}
+
+/** Everything the console knows about this project, as one JSON file for analysis. No credentials: the browser never has them. */
+function exportReport(c: ReturnType<typeof useConsole>) {
+  const report = {
+    exportedAt: new Date().toISOString(), kind: c.kind, project: c.project, health: c.health, delta: c.delta,
+    incidents: c.incidents, recentActivity: c.feed, mitigations: c.mitigations, guards: c.guards, sensorRules: c.sensorRules.map((r) => r.name), audit: c.audit,
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: `veyl-report-${c.project?.name ?? "project"}-${report.exportedAt.slice(0, 16).replace(":", "")}.json` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
