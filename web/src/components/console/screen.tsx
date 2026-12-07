@@ -8,7 +8,7 @@ import { Delta } from "@/components/console/screens/delta";
 import { Evidence, Incidents } from "@/components/console/screens/incidents";
 import { Live } from "@/components/console/screens/live";
 import { Audit, Billing, Health, NotFound, Projects, SettingsScreen } from "@/components/console/screens/manage";
-import { Overview } from "@/components/console/screens/overview";
+import { Overview, Traffic } from "@/components/console/screens/overview";
 import { Replay } from "@/components/console/screens/replay";
 import { Mitigations, Policies } from "@/components/console/screens/respond";
 import { Shadow } from "@/components/console/screens/shadow";
@@ -22,6 +22,7 @@ export function Screen() {
   switch (a) {
     case undefined: return <Overview />;
     case "delta": return <Delta />;
+    case "traffic": return <Traffic />;
     case "live": return <Live />;
     case "incidents": return b ? <Evidence id={decodeURIComponent(b)} /> : <Incidents />;
     case "replay": return b ? <Replay id={decodeURIComponent(b)} /> : <Incidents />;

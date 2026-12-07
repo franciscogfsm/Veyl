@@ -1,5 +1,6 @@
 "use client";
 
+import { DrainCard } from "@/components/console/drain";
 import { Check, CircleAlert, FileClock, Plus, ShieldCheck } from "@/components/brand/icons";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -75,6 +76,7 @@ export function Health() {
   return (
     <>
       <PageHeader title="Integration health" description="Veyl depends on the provider's documented APIs. This screen shows exactly what is working and what is limited." />
+      <div className="mb-4"><DrainCard /></div>
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Glass className="p-4 sm:p-5"><Stat label="Newest matched telemetry" value={Math.max(0, h.freshnessLagNs / 1e9)} format={(v) => (v < 1 ? "live" : v < 120 ? `${Math.round(v)}s ago` : `${Math.round(v / 60)}m ago`)} hint="Provider delay is about 60s. Quiet projects show older windows." /></Glass>
         <Glass className="p-4 sm:p-5"><Stat label="Poll interval" value={h.intervalNs / 1e9} format={(v) => `${Math.round(v)}s`} hint="Adaptive: 30s to 5m" /></Glass>

@@ -54,7 +54,37 @@ type sourceState struct {
 	samples     []model.RequestSample
 }
 
-const maxSamples = 30
+// Request samples per source (Log Drain only), for the incident's request list and replay. The
+// first sampleHead are always kept, so the replay shows how an attack began. Sources without an
+// incident keep only those; an incident's source keeps up to maxSamples (a rolling tail after the
+// head), which bounds memory across 50,000 tracked sources.
+const (
+	sampleHead = 25
+	maxSamples = 150
+)
+
+func addSample(s *sourceState, r model.RequestSample) {
+	if n := len(s.samples); n > 0 { // the same request again (a scanner retrying): count it on the last row
+		l := &s.samples[n-1]
+		if l.Method == r.Method && l.Path == r.Path && l.Status == r.Status && l.Outcome == r.Outcome && l.Family == r.Family {
+			l.Count += r.Count
+			l.At = r.At
+			return
+		}
+	}
+	limit := sampleHead
+	if s.incident != nil {
+		limit = maxSamples
+	}
+	switch {
+	case len(s.samples) < limit:
+	case limit == sampleHead: // head full, no incident yet: later requests aren't needed
+		return
+	default: // drop the oldest tail row
+		s.samples = slices.Delete(s.samples, sampleHead, sampleHead+1)
+	}
+	s.samples = append(s.samples, r)
+}
 
 type projectState struct {
 	tenant     string
@@ -221,11 +251,8 @@ func (e *Engine) Process(tenant, projectID string, obs []model.Observation, now 
 		}
 		touched[o.Source] = s
 		if o.Path != "" {
-			s.samples = append(s.samples, model.RequestSample{At: o.End, Method: o.Method, Path: o.Path, Status: o.Status,
+			addSample(s, model.RequestSample{At: o.End, Method: o.Method, Path: o.Path, Status: o.Status,
 				UserAgent: o.UserAgent, JA4: o.JA4, Family: o.Family, Outcome: o.Outcome, Count: o.Count})
-			if len(s.samples) > maxSamples {
-				s.samples = append(s.samples[:0:0], s.samples[len(s.samples)-maxSamples:]...)
-			}
 		}
 		if s.incident != nil {
 			appendTimeline(s.incident, model.TimelineEntry{

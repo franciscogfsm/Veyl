@@ -18,7 +18,7 @@ type Section = { label: string; short: string; icon: typeof LayoutGrid; tabs: Ta
 
 /** Five places. Related screens share a section and switch with tabs; every old URL still works. */
 export const SECTIONS: Section[] = [
-  { label: "Overview", short: "Overview", icon: LayoutGrid, tabs: [{ href: "", label: "Summary", key: "o" }, { href: "/delta", label: "Protection Delta", key: "d" }] },
+  { label: "Overview", short: "Overview", icon: LayoutGrid, tabs: [{ href: "", label: "Summary", key: "o" }, { href: "/traffic", label: "Traffic", key: "t" }, { href: "/delta", label: "Protection Delta", key: "d" }] },
   { label: "Live Activity", short: "Live", icon: Activity, tabs: [{ href: "/live", label: "Live Activity", key: "l" }] },
   { label: "Incidents", short: "Incidents", icon: Flame, tabs: [{ href: "/incidents", label: "Incidents", key: "i" }] },
   { label: "Response", short: "Response", icon: ShieldCheck, tabs: [{ href: "/mitigations", label: "Mitigations", key: "m" }, { href: "/shadow", label: "Shadow Mode", key: "s" }, { href: "/policies", label: "Firewall rules", key: "p" }] },

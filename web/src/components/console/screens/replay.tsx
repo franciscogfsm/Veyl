@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfidenceDial, Constellation } from "@/components/charts/charts";
 import { ConfBadge, DeltaBadge, Loading } from "@/components/console/common";
 import { useIncident } from "@/components/console/screens/incidents";
+import { Story } from "@/components/console/story";
 import { Button, Empty, Glass, Kbd, Segmented, cx } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { useConsole } from "@/lib/console";
@@ -38,10 +39,25 @@ export function Replay({ id }: { id: string }) {
   const { inc, missing } = useIncident(id);
   if (missing) return <Empty title="Incident not found" action={<Link href={c.base + "/incidents"}>Back</Link>} />;
   if (!inc?.timeline) return <Loading />;
-  return <Player inc={inc} />;
+  if (!inc.requests?.length) return <Player inc={inc} />;
+  return (
+    <>
+      <Link href={`${c.base}/incidents/${inc.id}`} className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-fg-3 hover:text-fg"><ArrowLeft className="size-3.5" /> Evidence</Link>
+      <div className="mb-5">
+        <p className="text-[12px] tracking-[0.14em] text-fg-3 uppercase">Attack Replay</p>
+        <h1 className="mt-1 font-mono text-[22px] font-semibold tracking-[-0.02em]">{inc.source}</h1>
+        <div className="mt-2 flex flex-wrap gap-2"><ConfBadge c={inc.confidence} /><DeltaBadge d={inc.delta} /></div>
+      </div>
+      <Story inc={inc} />
+      <details className="mt-6 rounded-2xl ring-1 ring-line">
+        <summary className="cursor-pointer px-4 py-3 text-[12.5px] text-fg-3 hover:text-fg">Technical view: Veyl&apos;s evidence windows and reasoning over time</summary>
+        <div className="p-4 pt-0"><Player inc={inc} bare /></div>
+      </details>
+    </>
+  );
 }
 
-function Player({ inc }: { inc: Incident }) {
+function Player({ inc, bare }: { inc: Incident; bare?: boolean }) {
   const c = useConsole();
   const toast = useToast();
   const tl = inc.timeline!;
@@ -54,7 +70,7 @@ function Player({ inc }: { inc: Incident }) {
   }, [tl]);
   const at = Number(useSearchParams().get("at")); // deep link: minutes into the replay, paused
   const [t, setT] = useState(() => (at > 0 ? Math.min(t1, t0 + at * 60_000) : t0));
-  const [playing, setPlaying] = useState(!(at > 0));
+  const [playing, setPlaying] = useState(!(at > 0) && !bare);
   const [speed, setSpeed] = useState<"60" | "180" | "600">("180");
   const raf = useRef(0);
   const last = useRef(0);
@@ -100,9 +116,9 @@ function Player({ inc }: { inc: Incident }) {
 
   return (
     <>
-      <Link href={`${c.base}/incidents/${inc.id}`} className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-fg-3 hover:text-fg"><ArrowLeft className="size-3.5" /> Evidence</Link>
+      {!bare && <Link href={`${c.base}/incidents/${inc.id}`} className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-fg-3 hover:text-fg"><ArrowLeft className="size-3.5" /> Evidence</Link>}
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-        <div>
+        <div className={cx(bare && "hidden")}>
           <p className="text-[12px] tracking-[0.14em] text-fg-3 uppercase">Attack Replay</p>
           <h1 className="mt-1 font-mono text-[22px] font-semibold tracking-[-0.02em]">{inc.source}</h1>
           <div className="mt-2 flex flex-wrap gap-2"><ConfBadge c={inc.confidence} /><DeltaBadge d={inc.delta} /></div>

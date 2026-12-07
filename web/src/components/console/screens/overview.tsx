@@ -2,14 +2,13 @@
 
 import { ArrowUpRight, Download, Play } from "@/components/brand/icons";
 import Link from "next/link";
-import { AreaChart, Bar, DeltaFlow, Legend } from "@/components/charts/charts";
+import { AreaChart, DeltaFlow, Legend } from "@/components/charts/charts";
 import { ConfBadge, DeltaBadge, Loading, PageHeader, TextLink, activitySeries } from "@/components/console/common";
-import { DrainCard } from "@/components/console/drain";
 import { ExposedAlert, exposedFrom } from "@/components/console/requests";
 import { TrafficPanel } from "@/components/console/traffic";
-import { Badge, Button, ButtonLink, Glass, Panel, Stat } from "@/components/ui/primitives";
+import { Button, ButtonLink, Glass, Panel, Stat } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
-import { ago, dur, fam, n } from "@/lib/format";
+import { ago, n } from "@/lib/format";
 import type { DeltaReport, Health } from "@/lib/types";
 
 export function deltaFlows(d: DeltaReport) {
@@ -44,7 +43,6 @@ export function Overview() {
       </>
     );
   }
-  const s = activitySeries(c.snapshots, c.feed, c.now);
   const { total, flows } = deltaFlows(d);
   const top = c.incidents.filter((i) => i.confidence !== "none").slice(0, 5);
   const replay = c.incidents.find((i) => i.confidence === "high" && i.delta === "partially_mitigated") ?? c.incidents.find((i) => i.confidence === "high");
@@ -61,49 +59,17 @@ export function Overview() {
         </>}
       />
       {exposed.length > 0 && <div className="mb-4"><ExposedAlert items={exposed} /></div>}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <Glass className="p-4 sm:p-5"><Stat label="Missed by your firewall" value={Math.max(0, d.additionalIncidents)} tone="veyl" hint="Medium or high confidence, allowed through at least in part" /></Glass>
-        <Glass className="p-4 sm:p-5"><Stat label="Requests mitigated by Vercel" value={d.firewall.systemMitigated + d.firewall.customerMitigated} tone="vercel" hint="Native rules and system protection. Never counted as Veyl's." /></Glass>
-        <Glass className="p-4 sm:p-5"><Stat label="Shadow decisions" value={d.shadowWouldMitigate} hint={`≥ ${n(d.shadowAllowedAfter)} matched requests allowed after Veyl would have blocked`} /></Glass>
-        <Glass className="p-4 sm:p-5"><Stat label="Open incidents" value={c.incidents.filter((i) => i.status === "open").length} hint={`${c.incidents.filter((i) => i.confidence === "high").length} high confidence`} /></Glass>
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <Glass className="px-4 py-3"><Stat label="Missed by your firewall" value={Math.max(0, d.additionalIncidents)} tone="veyl" hint="Allowed through, at least in part" /></Glass>
+        <Glass className="px-4 py-3"><Stat label="Mitigated by Vercel" value={d.firewall.systemMitigated + d.firewall.customerMitigated} tone="vercel" hint="Never counted as Veyl's" /></Glass>
+        <Glass className="px-4 py-3"><Stat label="Shadow decisions" value={d.shadowWouldMitigate} hint={`≥ ${n(d.shadowAllowedAfter)} requests allowed after`} /></Glass>
+        <Glass className="px-4 py-3"><Stat label="Open incidents" value={c.incidents.filter((i) => i.status === "open").length} hint={`${c.incidents.filter((i) => i.confidence === "high").length} high confidence`} /></Glass>
       </div>
-      <div className="mt-4"><TrafficPanel /></div>
-      <div className="mt-4 grid gap-4 lg:grid-cols-2 2xl:grid-cols-12">
-        <Panel className="2xl:col-span-5" title="Protection Delta" sub="Suspicious sources, by what happened to them" action={<TextLink href={c.base + "/delta"}>Details</TextLink>}>
-          <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={180} />
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <Panel title="Protection Delta" sub="Suspicious sources, by what happened to them" action={<TextLink href={c.base + "/delta"}>Details</TextLink>}>
+          <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={200} />
         </Panel>
-        <Panel className="2xl:col-span-4" title="Activity" sub="Matched requests per minute" action={<Legend items={[{ label: "Mitigated by Vercel", color: "var(--data-vercel)" }, { label: "Observed by sensors", color: "var(--data-veyl)" }]} />}>
-          {s.labels.length > 1 ? (
-            <AreaChart labels={s.labels} series={[{ key: "m", label: "Mitigated", color: "var(--data-vercel)", values: s.mitigated }, { key: "o", label: "Observed", color: "var(--data-veyl)", values: s.observed }]} height={180} />
-          ) : (
-            <p className="py-14 text-center text-[13px] text-fg-3">Waiting for the first telemetry window. Vercel publishes it about a minute after the requests.</p>
-          )}
-        </Panel>
-        <div className="grid content-start gap-4 md:grid-cols-2 lg:grid-cols-1 2xl:col-span-3 2xl:row-span-2">
-          <DrainCard />
-        <Panel title="Coverage" sub="What Veyl can and cannot see on this project">
-          <div className="space-y-4 text-[13px]">
-            <div>
-              <div className="mb-1.5 flex justify-between text-fg-3"><span>Custom rule capacity</span><span className="tabular text-fg-2">{h?.rulesUsed ?? 0} / {h?.ruleLimit ?? 40}</span></div>
-              <Bar value={h?.rulesUsed ?? 0} max={h?.ruleLimit ?? 40} color="var(--steel)" />
-            </div>
-            <div className="flex justify-between"><span className="text-fg-3">Newest matched telemetry</span><span className="tabular">{h ? (h.freshnessLagNs <= 0 ? "live" : dur(h.freshnessLagNs)) : "—"}</span></div>
-            <div className="flex justify-between"><span className="text-fg-3">Telemetry source</span><span className="tabular">{h?.drain?.status === "enabled" ? "Log Drain, streaming" : h ? `Firewall API, every ${dur(h.intervalNs)}` : "—"}</span></div>
-            <div>
-              <p className="mb-2 text-fg-3">Log-only sensors</p>
-              <div className="flex flex-wrap gap-1.5">
-                {(h?.sensorRules ?? []).map((f) => <Badge key={f} tone="outline">{fam(f)}</Badge>)}
-                {!h?.sensorRules?.length && <Badge tone="muted">None. Read-only mode sees existing rules only.</Badge>}
-              </div>
-              {c.trap && c.project.write_connection_id && <TextLink href={c.base + "/policies"}>Set up the robots.txt trap</TextLink>}
-            </div>
-            <p className="text-[12px] leading-relaxed text-fg-3">{h?.drain?.status === "enabled"
-              ? "From the Log Drain, Veyl keeps only requests a firewall rule or a Veyl sensor matched: IP, time, method, path without the query string, status and user agent. All other requests, messages, headers and bodies are dropped. Veyl is not in your request path."
-              : "Veyl reads policy-level aggregates from the Vercel Firewall API. It never sees request bodies, headers or cookies, and it is not in your request path."}</p>
-          </div>
-        </Panel>
-        </div>
-        <Panel className="2xl:col-span-9" title="Incidents" sub="Deduplicated per source, explained, never auto-blocked in Shadow Mode" action={<TextLink href={c.base + "/incidents"}>All incidents</TextLink>}>
+        <Panel title="Incidents" sub="Deduplicated per source, explained, never auto-blocked in Shadow Mode" action={<TextLink href={c.base + "/incidents"}>All incidents</TextLink>}>
           {top.length === 0 && <p className="py-8 text-center text-[13px] leading-relaxed text-fg-3">No suspicious sources yet. When Veyl finds one, it appears here with the evidence and the reason.</p>}
           <ul className="-mx-2 divide-y divide-line">
             {top.map((i) => (
@@ -118,6 +84,28 @@ export function Overview() {
               </li>
             ))}
           </ul>
+        </Panel>
+      </div>
+    </>
+  );
+}
+
+/** Overview › Traffic: what is hitting the site right now. Log Drain traffic when it is on, firewall-matched activity always. */
+export function Traffic() {
+  const c = useConsole();
+  if (!c.ready) return <Loading />;
+  const s = activitySeries(c.snapshots, c.feed, c.now);
+  return (
+    <>
+      <PageHeader title="Traffic" description="Requests per minute: what Vercel blocked and what Veyl's sensors saw." />
+      <div className="grid gap-4">
+        <TrafficPanel />
+        <Panel title="Firewall activity" sub="Requests per minute that matched a firewall rule or a Veyl sensor" action={<Legend items={[{ label: "Mitigated by Vercel", color: "var(--data-vercel)" }, { label: "Observed by sensors", color: "var(--data-veyl)" }]} />}>
+          {s.labels.length > 1 ? (
+            <AreaChart labels={s.labels} series={[{ key: "m", label: "Mitigated", color: "var(--data-vercel)", values: s.mitigated }, { key: "o", label: "Observed", color: "var(--data-veyl)", values: s.observed }]} height={200} />
+          ) : (
+            <p className="py-12 text-center text-[13px] text-fg-3">Waiting for the first telemetry window. Vercel publishes it about a minute after the requests.</p>
+          )}
         </Panel>
       </div>
     </>
