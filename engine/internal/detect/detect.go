@@ -711,6 +711,11 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 	}
 
 	score, conf := scoreOf(sigs)
+	// A few search-term lookalikes and ordinary 404s, nothing else: a busy office NAT where someone
+	// searched "<script> tag" and twenty people mistyped URLs. Stays low, out of the Incidents list.
+	if loneLookalike && len(probe) == 1 && conf.Rank() > model.ConfLow.Rank() && !hasAny(sigs, "trap", "auth_bypass") {
+		conf = model.ConfLow
+	}
 	// Crawl pattern: crawlers and link checkers reach probe-looking URLs by following stale
 	// or spam links. Behavioural evidence (reacting to blocks, password guessing) overrides.
 	// Payloads refused again and again override it from 5 payloads; 3-4 is a developer testing too.

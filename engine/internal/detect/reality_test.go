@@ -543,10 +543,13 @@ type rOutcome struct {
 
 var confRank = map[model.Confidence]int{"": 0, model.ConfNone: 0, model.ConfLow: 1, model.ConfMedium: 2, model.ConfHigh: 3}
 
-func runReality(seed uint64) map[string]*rOutcome {
+// scale multiplies the normal traffic (a bigger site: more of every kind of visitor).
+func runReality(seed uint64, scale int) map[string]*rOutcome {
 	r := rand.New(rand.NewPCG(seed, 99))
 	w := &rWorld{site: sites[seed%uint64(len(sites))].name, r: r, kind: map[string]string{}, bad: map[string]bool{}}
-	w.normal(r)
+	for range scale {
+		w.normal(r)
+	}
 	w.attackers(r)
 	slices.SortStableFunc(w.hits, func(a, b rHit) int { return int(a.at - b.at) })
 
@@ -661,10 +664,15 @@ func runReality(seed uint64) map[string]*rOutcome {
 }
 
 func TestReality(t *testing.T) {
-	seeds := 3
+	seeds, scale := 3, 1
 	if n, err := strconv.Atoi(os.Getenv("VEYL_REALITY_SEEDS")); err == nil && n > 0 {
 		seeds = n
 	}
+	if n, err := strconv.Atoi(os.Getenv("VEYL_REALITY_SCALE")); err == nil && n > 0 {
+		scale = n
+	}
+	began := time.Now()
+	total := 0
 	type agg struct {
 		bad                                        bool
 		units, requests, caught, vercel, high, med int
@@ -673,14 +681,14 @@ func TestReality(t *testing.T) {
 	by := map[string]*agg{}
 	harmed := []string{}
 	for seed := range uint64(seeds) {
-		for ip, o := range runReality(seed + 1) {
-			if o.kind == os.Getenv("VEYL_REALITY_EXPLAIN") && seed == 0 { // why one archetype got the score it did
+		for ip, o := range runReality(seed+1, scale) {
+			if o.kind == os.Getenv("VEYL_REALITY_EXPLAIN") && (seed == 0 || confRank[o.conf] >= 2) { // why one archetype got the score it did
 				t.Logf("%s %s: %d requests, score %.0f %s, delta %s, families %v", o.kind, ip, o.requests, o.inc.Score, o.inc.Confidence, o.inc.Delta, o.inc.Families)
 				for _, sg := range o.inc.Signals {
 					t.Logf("   %-14s %5.1f  %s", sg.ID, sg.Weight, sg.Observed)
 				}
 			}
-			if o.kind == os.Getenv("VEYL_REALITY_EXPLAIN") && seed == 0 {
+			if o.kind == os.Getenv("VEYL_REALITY_EXPLAIN") && (seed == 0 || confRank[o.conf] >= 2) {
 				t.Logf("%s %s: %d requests, score %.0f %s, delta %s, families %v", o.kind, ip, o.requests, o.inc.Score, o.inc.Confidence, o.inc.Delta, o.inc.Families)
 				for _, sg := range o.inc.Signals {
 					t.Logf("   %-14s %5.1f  %s", sg.ID, sg.Weight, sg.Observed)
@@ -693,6 +701,7 @@ func TestReality(t *testing.T) {
 			}
 			a.units++
 			a.requests += o.requests
+			total += o.requests
 			if o.recommended {
 				a.caught++
 				a.reqs = append(a.reqs, o.reqsToDetect)
@@ -730,7 +739,9 @@ func TestReality(t *testing.T) {
 		return strings.Compare(a, b)
 	})
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "\n%d seeds\n%-20s %-6s %6s %8s %7s %6s %6s %7s %8s %8s\n", seeds, "archetype", "truth", "units", "requests", "caught", "high", "medium", "vercel", "reqs→det", "secs→det")
+	el := time.Since(began)
+	fmt.Fprintf(&sb, "\n%d seeds, normal traffic x%d: %d requests in %s (%.0f req/s generated, parsed, normalized and detected)\n", seeds, scale, total, el.Round(time.Millisecond), float64(total)/el.Seconds())
+	fmt.Fprintf(&sb, "%-20s %-6s %6s %8s %7s %6s %6s %7s %8s %8s\n", "archetype", "truth", "units", "requests", "caught", "high", "medium", "vercel", "reqs→det", "secs→det")
 	for _, k := range kinds {
 		a := by[k]
 		truth := "normal"
