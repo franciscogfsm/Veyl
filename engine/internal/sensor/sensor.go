@@ -46,7 +46,8 @@ func anyOf(typ, op string, values ...string) []vercel.ConditionGroup {
 
 // PayloadPattern matches exploit payloads in a decoded parameter value. Written in the
 // PCRE/RE2 common subset so the same expression is unit-tested in Go and runs in Vercel's WAF.
-const PayloadPattern = `(?i)(\bunion\b[\s\S]{0,40}\bselect\b|'\s*(or|and)\s*'?\d*'?\s*=|\b(or|and)\s+\d+\s*=\s*\d+|\b(sleep|benchmark|pg_sleep)\s*\(|waitfor\s+delay|<\s*script|<[^>]*\son[a-z]+\s*=|javascript\s*:|\{\{[^}]*\}\}|\$\{[^}]*\}|<%=|169\.254\.169\.254|metadata\.google\.internal|\b(file|php|gopher|dict|expect)://|\.\./|/etc/passwd|/proc/self/)`
+// No inline flags: Vercel rejects "(?i)" as an invalid rule (verified 2026-12-07); its operators are case-insensitive.
+const PayloadPattern = `(\bunion\b[\s\S]{0,40}\bselect\b|'\s*(or|and)\s*'?\d*'?\s*=|\b(or|and)\s+\d+\s*=\s*\d+|\b(sleep|benchmark|pg_sleep)\s*\(|waitfor\s+delay|<\s*script|<[^>]*\son[a-z]+\s*=|javascript\s*:|\{\{[^}]*\}\}|\$\{[^}]*\}|<%=|169\.254\.169\.254|metadata\.google\.internal|\b(file|php|gopher|dict|expect)://|\.\./|/etc/passwd|/proc/self/)`
 
 func queryPayload(keys ...string) []vercel.ConditionGroup {
 	gs := make([]vercel.ConditionGroup, 0, len(keys))

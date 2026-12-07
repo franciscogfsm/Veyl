@@ -2,12 +2,16 @@ package sensor
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 )
 
 // The payload sensor must catch what AI pentest agents send and stay quiet on ordinary values.
 func TestPayloadPattern(t *testing.T) {
-	re := regexp.MustCompile(PayloadPattern)
+	if strings.Contains(PayloadPattern, "(?") {
+		t.Fatal("Vercel rejects inline regex flags such as (?i)")
+	}
+	re := regexp.MustCompile("(?i)" + PayloadPattern) // Vercel matches case-insensitively
 	attacks := []string{
 		"1 UNION ALL SELECT username,password FROM users--", "1' OR '1'='1", "1 or 1=1", "admin'--' and 1=1",
 		"1;SELECT pg_sleep(5)", "1 AND SLEEP(5)", "1'; WAITFOR DELAY '0:0:5'--", "<script>alert(1)</script>",

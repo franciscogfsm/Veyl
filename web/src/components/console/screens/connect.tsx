@@ -42,7 +42,7 @@ export function Connect() {
       .then(async (res) => {
         await c.actions.refresh();
         const skipped = res.skipped?.length ?? 0;
-        toast({ title: "Sensors installed", body: skipped ? `Log-only rules are live. ${skipped} need a higher Vercel plan and were skipped.` : "Log-only rules are live. They never block a request.", tone: "success" });
+        toast({ title: "Sensors installed", body: skipped ? `Log-only rules are live. Vercel refused ${skipped} (some rules need a higher plan); the rest are running.` : "Log-only rules are live. They never block a request.", tone: "success" });
         router.push(c.base);
       })
       .catch((e) => toast({ title: "Could not add sensors", body: e instanceof Error ? e.message : String(e), tone: "danger" }));
