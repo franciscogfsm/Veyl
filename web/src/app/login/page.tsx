@@ -21,7 +21,8 @@ export default function Login() {
   const [cfg, setCfg] = useState<EngineConfig | null | undefined>(); // undefined: still checking
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    engineConfig().then((c) => { setCfg(c); if (c?.setup) setMode("signup"); });
+    const wantsSignup = new URLSearchParams(window.location.search).get("mode") === "signup"; // "Connect Vercel" on the landing page
+    engineConfig().then((c) => { setCfg(c); if (c?.setup || (c?.signup && wantsSignup)) setMode("signup"); });
   }, []);
   const next = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") ?? "/app" : "/app";
   const safeNext = next.startsWith("/app") ? next : "/app"; // never redirect off-site

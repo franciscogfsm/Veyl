@@ -38,10 +38,11 @@ export function Connect() {
   // Write access granted (token, or return from Vercel's consent screen): attach it to the project, then install sensors.
   const grantWrite = (project: string, connection: string) =>
     api(`/api/v1/projects/${project}/write`, { method: "PUT", body: JSON.stringify({ connectionId: connection }) })
-      .then(() => api(`/api/v1/projects/${project}/sensors`, { method: "POST", body: JSON.stringify({ confirm: true }) }))
-      .then(async () => {
+      .then(() => api<{ skipped?: string[] }>(`/api/v1/projects/${project}/sensors`, { method: "POST", body: JSON.stringify({ confirm: true }) }))
+      .then(async (res) => {
         await c.actions.refresh();
-        toast({ title: "Sensors installed", body: "Log-only rules are live. They never block a request.", tone: "success" });
+        const skipped = res.skipped?.length ?? 0;
+        toast({ title: "Sensors installed", body: skipped ? `Log-only rules are live. ${skipped} need a higher Vercel plan and were skipped.` : "Log-only rules are live. They never block a request.", tone: "success" });
         router.push(c.base);
       })
       .catch((e) => toast({ title: "Could not add sensors", body: e instanceof Error ? e.message : String(e), tone: "danger" }));

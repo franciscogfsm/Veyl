@@ -2,6 +2,7 @@ package mitigate
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
@@ -14,6 +15,7 @@ type SensorResult struct {
 	Inserted []string    `json:"inserted"`
 	Updated  []string    `json:"updated"`
 	Removed  []string    `json:"removed"`
+	Skipped  []string    `json:"skipped,omitempty"` // refused by the customer's Vercel plan (402)
 }
 
 // InstallSensors reconciles veyl:sensor:* log rules with the capacity-aware plan.
@@ -61,9 +63,20 @@ func (m *Manager) InstallSensors(ctx context.Context, projectID, actor string, f
 			continue
 		}
 		if err := fw.Patch(ctx, pid, vercel.PatchOp{Action: "rules.insert", ID: nil, Value: cr.Rule}); err != nil {
+			// Some condition types are reserved for paid tiers; install what the plan allows.
+			if vercel.IsStatus(err, 402) {
+				res.Skipped = append(res.Skipped, cr.Rule.Name)
+				continue
+			}
 			return res, err
 		}
 		res.Inserted = append(res.Inserted, cr.Rule.Name)
+	}
+	if len(res.Skipped) > 0 {
+		res.Plan.Warnings = append(res.Plan.Warnings, "your Vercel plan does not allow: "+strings.Join(res.Skipped, ", "))
+		if len(res.Inserted)+len(res.Updated) == 0 && len(existing) == 0 {
+			return res, errors.New("your Vercel plan does not allow these sensor rules; Veyl keeps running on firewall events only")
+		}
 	}
 	for name, r := range existing {
 		if !want[name] {

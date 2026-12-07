@@ -377,7 +377,7 @@ export function Footer() {
             <p className="mt-2 text-[14px] text-fg-3">Free and open source. Use the hosted Shadow Mode or run it yourself.</p>
           </div>
           <div className="flex flex-wrap justify-center gap-3">
-            <ButtonLink href="/login?next=/app/connect" variant="primary" size="lg">Connect Vercel</ButtonLink>
+            <ButtonLink href="/login?mode=signup&next=/app/connect" variant="primary" size="lg">Connect Vercel</ButtonLink>
             <ButtonLink href="/demo" size="lg">Explore live demo</ButtonLink>
             <ButtonLink href={GITHUB} variant="ghost" size="lg"><Github className="size-4" /> Source on GitHub</ButtonLink>
           </div>

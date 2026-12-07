@@ -19,6 +19,7 @@ type fakeFW struct {
 	patches []vercel.PatchOp
 	next    int
 	fail    bool
+	refuse  func(vercel.Rule) bool // plan-gated rules: answer 402 like Vercel
 }
 
 func (f *fakeFW) GetConfig(context.Context, string) (*vercel.Config, error) {
@@ -36,6 +37,9 @@ func (f *fakeFW) Patch(_ context.Context, _ string, op vercel.PatchOp) error {
 	switch op.Action {
 	case "rules.insert":
 		r := op.Value.(vercel.Rule)
+		if f.refuse != nil && f.refuse(r) {
+			return &vercel.APIError{Status: 402, Code: "payment_required"}
+		}
 		f.next++
 		r.ID = "veyl_" + string(rune('a'+f.next))
 		f.cfg.Rules = append(f.cfg.Rules, r)
@@ -389,5 +393,39 @@ func TestHobbyEnforcesWithIPBlocks(t *testing.T) {
 	}
 	if len(fw.cfg.IPs) != 1 || fw.cfg.IPs[0].ID != "cust_ip" {
 		t.Fatalf("kill switch must remove only Veyl's blocks, left %+v", fw.cfg.IPs)
+	}
+}
+
+// A plan that refuses some condition types (402) still gets every sensor it allows.
+func TestSensorsSkipPlanGatedRules(t *testing.T) {
+	ctx := context.Background()
+	m, fw, _ := setup(t, model.ModeShadow, true)
+	fw.refuse = func(r vercel.Rule) bool {
+		for _, g := range r.ConditionGroup {
+			for _, c := range g.Conditions {
+				if c.Type == "response_code" {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	res, err := m.InstallSensors(ctx, "p1", "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Skipped) == 0 || len(res.Inserted) == 0 {
+		t.Fatalf("want some skipped and the rest installed, got %+v", res)
+	}
+	for _, r := range fw.cfg.Rules {
+		if fw.refuse(r) {
+			t.Fatalf("refused rule %s was stored", r.Name)
+		}
+	}
+	fw.refuse = func(vercel.Rule) bool { return true }
+	fresh, fw2, _ := setup(t, model.ModeShadow, true)
+	fw2.refuse = fw.refuse
+	if _, err := fresh.InstallSensors(ctx, "p1", "test", nil); err == nil {
+		t.Fatal("a plan that refuses every sensor must report it")
 	}
 }

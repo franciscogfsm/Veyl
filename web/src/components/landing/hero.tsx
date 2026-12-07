@@ -58,7 +58,7 @@ export function Nav() {
         <div className="ml-auto flex items-center gap-1.5">
           <a href={GITHUB} className="grid size-8 place-items-center rounded-full text-fg-2 hover:text-fg" aria-label="GitHub repository"><Github className="size-4" /></a>
           <ButtonLink href="/demo" variant="ghost" size="sm" className="hidden rounded-full sm:inline-flex">Live demo</ButtonLink>
-          <ButtonLink href="/login?next=/app/connect" variant="primary" size="sm" className="rounded-full px-3.5">Connect Vercel</ButtonLink>
+          <ButtonLink href="/login?mode=signup&next=/app/connect" variant="primary" size="sm" className="rounded-full px-3.5">Connect Vercel</ButtonLink>
         </div>
       </nav>
     </header>
@@ -100,7 +100,7 @@ export function Hero() {
           Veyl enhances your existing firewall with behavioural security intelligence, without adding another component to your request path. Free, open source and self-hostable.
         </p>
         <div className="rise mt-9 flex flex-wrap justify-center gap-3" style={d(640)}>
-          <ButtonLink href="/login?next=/app/connect" variant="primary" size="lg">Connect Vercel <ArrowRight className="size-4" /></ButtonLink>
+          <ButtonLink href="/login?mode=signup&next=/app/connect" variant="primary" size="lg">Connect Vercel <ArrowRight className="size-4" /></ButtonLink>
           <ButtonLink href="/demo" size="lg">Explore live demo</ButtonLink>
         </div>
       </motion.div>
