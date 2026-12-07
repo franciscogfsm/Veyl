@@ -27,6 +27,9 @@
   <img src="docs/screenshots/landing.png" width="900" alt="Veyl landing page" />
 
   <p>
+    <a href="#veyl-in-30-seconds">In 30 seconds</a> ·
+    <a href="#ask-it-anything-optional-ai">AI</a> ·
+    <a href="#head-to-head">Head to head</a> ·
     <a href="#why-veyl">Why Veyl</a> ·
     <a href="#how-it-works">How it works</a> ·
     <a href="#screenshots">Screenshots</a> ·
@@ -40,9 +43,58 @@
 
 <br/>
 
-Autonomous attack tooling doesn't behave like a scanner. It browses like a user, guesses your framework, gets blocked, and **adapts**: it moves on to `.env`, backups and traversal payloads your rules don't cover. Vercel's WAF judges each request on its own, so that pattern gets through.
+## Veyl in 30 seconds
 
-Veyl watches the pattern. It runs **beside** your request path, never in it: it reads the Vercel Firewall API, correlates outcomes across time, sources and sites, and writes the answer back into that same firewall as a native rule that expires on its own. If Veyl goes offline, your application doesn't notice.
+**The problem.** AI hacking agents are here. Point one at a website and it explores on its own: it reads your pages, guesses that you run Next.js, tries to download your `.env` file with your passwords in it, gets blocked, and **tries something else**. A firewall looks at one request at a time, so each try looks small and harmless on its own. The whole attack gets through one piece at a time.
+
+**What Veyl does.** Veyl watches the whole story instead of single requests. When the same visitor hunts for secret files, comes back, switches tactics and keeps going, Veyl notices, explains it in plain words and, when you allow it, tells your Vercel Firewall to shut that visitor out.
+
+**What it doesn't do.** Veyl never sits between your visitors and your site. No proxy, no DNS change, no code to install. If Veyl crashes, your site doesn't notice. And it is built to **never block someone it shouldn't**: real people, Googlebot, ChatGPT and other AI assistants keep working.
+
+### What an attack looks like in Veyl
+
+```text
+14:02  203.0.113.7   GET /                     200   reads the homepage like a visitor
+14:03  203.0.113.7   GET /_next/static/...     200   learns you run Next.js
+14:05  203.0.113.7   GET /.env                 404   hunts for your passwords      ← Veyl starts watching
+14:05  203.0.113.7   GET /.git/config          404   tries your source code
+14:21  203.0.113.7   GET /backup.zip           404   comes back 16 min later, new tactic
+14:22  203.0.113.7   GET /wp-admin/setup.php   403   your firewall blocks one request…
+14:23  203.0.113.7   GET /..%2f..%2fetc/passwd 404   …so it adapts and tries another   ← high confidence
+14:23  Veyl          block recommended · 1 h · reason: secrets + backups + adapting after a block
+```
+
+Your firewall saw seven unrelated requests. Veyl saw one agent working through a checklist. Then it shows you every piece of evidence, how sure it is, what it is still unsure about, and **what got past your firewall that Veyl caught** (the Protection Delta).
+
+### Ask it anything (optional AI)
+
+Plug in your own [OpenRouter](https://openrouter.ai) key and Veyl explains every incident like a security engineer sitting next to you:
+
+> **An automated scanner hunted for your secret files**
+> **What happened:** Over about 40 minutes this source asked for files like `.env` and `.git/config` that hold passwords and API keys. It came back three times, which is how slow scanners avoid rate limits.
+> **Was anything exposed:** No. Every request got a 404, so your site did not serve any of these files.
+> **What to do:** 1. Nothing urgent, nothing was served. 2. Make sure `.env` files are never deployed.
+
+Or open **Ask Veyl** on any page and ask in your own words: *"How many attacks came from ARTEX-style agents this week?"*, *"What needs my attention?"*, *"Why is this one only medium confidence?"* Answers link straight to the incident or the block waiting for your approval.
+
+- **Cheap.** The default model (Qwen 3.8 Flash) costs about **$0.0004 per explanation**. Answers are cached, so reopening an incident is free.
+- **Private.** IP addresses are never sent to the model. Neither are bodies, cookies or headers, because Veyl never collects them.
+- **Safe.** The AI explains; it cannot block or unblock anyone. Detection itself is deterministic and uses no AI, so the verdict never depends on a model's mood.
+- **Your key stays yours.** Encrypted at rest, never shown again, never logged, and never sent anywhere except OpenRouter.
+
+### Head to head
+
+The same 167,662 modeled requests (2,839 normal visitors, 997 attackers including ARTEX-style AI agents, sqlmap, nuclei, WPScan and botnets) replayed through Veyl and the popular open-source detectors, using their real rule files:
+
+| | Attackers stopped | Normal visitors who had a request blocked | Normal visitors treated as attackers | Sits in front of your site |
+|---|---:|---:|---:|:---:|
+| **Veyl** | **78%** | **32 (1.1%)** | **0** | **No** |
+| OWASP CRS, paranoia 1 | 83% | 376 (13%) | 376 | Yes (proxy) |
+| OWASP CRS, paranoia 2 | 84% | 910 (32%) | 910 | Yes (proxy) |
+| CrowdSec | 30% | 0 | 0 | No |
+| Fail2ban | 4% | 0 | 0 | No |
+
+CRS stops a few more attackers because it sits inline, but at its gentlest setting it also blocked 1 in 8 normal visitors: people searching for words like "select", OAuth callbacks, office networks. CrowdSec and Fail2ban never touch a normal visitor, but miss most attackers. **Veyl stopped most attackers without treating a single normal visitor as one.** Its 32 blocked requests were one request each for `/.env` from people who followed a spam link; Veyl denies that single file and never bans them from the site. Every visitor here is a model, not real traffic, and the run predates the WPScan improvement in this release. Reproduce it with [engine/tools/compare](engine/tools/compare/README.md).
 
 ## Why Veyl
 
@@ -73,7 +125,7 @@ flowchart LR
    - **Reading the API map, then walking IDs** (`api_enumeration`): a spec, introspection or source-map request followed by 15+ refusals and 10+ misses.
    - **Payloads refused again and again** (`auth_bypass`): exploit payloads together with 401/403 responses mean forged tokens, object-ID guessing or injection into login. Search terms that merely quote a payload (`union select`) never link sources or override the crawl-pattern cap.
    - **Volume alone never reaches high.** 404s, 401s and `/admin` hits cannot do it at any volume.
-   - **Every signal is explained:** what was observed, why it matters and what remains uncertain. There is no LLM inference.
+   - **Every signal is explained:** what was observed, why it matters and what remains uncertain. Detection uses no LLM. The optional AI only explains verdicts in plain words and never changes them.
 4. **Never block good bots.** Googlebot, Bingbot, Applebot, DuckDuckBot, GPTBot, OAI-SearchBot, ChatGPT-User, PerplexityBot, Perplexity-User, CCBot and Google's fetchers are verified against the **IP ranges their operators publish**, refreshed daily (about 3,200 prefixes). User agents are not used: they can be spoofed, and the events API doesn't expose them.
    - **Verified crawlers** are capped at low confidence, never recommended for mitigation, refused by the mitigation manager and excluded from every guard rule. A fake Googlebot is still caught.
    - **Crawlers without published ranges** are protected by behaviour. Four or fewer probe hits, a few more spread thinly (under one per 4 minutes), or probes buried among ordinary 404s look like following spam links, and confidence is capped at medium.
@@ -242,6 +294,7 @@ Veyl is security software, and you should be able to evaluate it without trustin
 
 - **Read-only by default.** Write access is a separate authorization you can skip.
 - **Credentials:** AES-256-GCM encrypted, bound to their row, rotatable keyring, and never returned by the API or sent to the browser.
+- **AI key (optional):** only `sk-or-` keys are accepted, so a Vercel token pasted by mistake is refused before anything is sent. The key is checked with OpenRouter, sealed like other credentials, can never be used as a Vercel token, and is left out of the audit log. Incident summaries sent to the model contain no IPs, project names or hosts.
 - **Accounts:** argon2id password hashes. Sessions are opaque 256-bit tokens, and only their SHA-256 is stored. Login is rate-limited per IP and per account.
 - **Tenant isolation:** server-side scoping on every route and every storage query (tested). The database file is reachable only by the engine.
 - **Audit:** SHA-256 hash-chained and append-only, enforced by a DB trigger.
