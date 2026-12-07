@@ -3,10 +3,11 @@
 
   <h1>Veyl</h1>
 
-  <p><strong>Open-source behavioural threat detection for the Vercel Firewall.</strong></p>
+  <p><strong>Catch AI hacking agents on Vercel, from your logs alone.</strong></p>
 
-  <p>Veyl reads what your firewall already sees, spots autonomous attackers by how they behave,<br/>
-  and stops them with native, temporary Vercel rules. No proxy, no DNS change, no SDK, no code.</p>
+  <p>Veyl reads your Vercel logs, spots attackers by what they do across many requests,<br/>
+  and blocks them with Vercel's own firewall. It never sits in front of your site.<br/>
+  No proxy, no DNS change, no SDK, no code. The whole thing runs on a 1 GB VM.</p>
 
   <p>
     <a href="https://github.com/franciscogfsm/Veyl/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/franciscogfsm/Veyl?label=stars&color=e3b341" /></a>
@@ -17,6 +18,15 @@
     <img alt="self-hosted" src="https://img.shields.io/badge/self--hosted-100%25-34c759" />
     <img alt="request path" src="https://img.shields.io/badge/request%20path-0%20hops-0b1017" />
   </p>
+
+  <table>
+    <tr>
+      <td align="center"><h2>93%</h2><sub>of attackers stopped<br/>vs 84% for OWASP CRS</sub></td>
+      <td align="center"><h2>0</h2><sub>normal visitors<br/>treated as attackers</sub></td>
+      <td align="center"><h2>256 MB</h2><sub>RAM cap<br/>for the engine</sub></td>
+      <td align="center"><h2>0 hops</h2><sub>in your request path<br/>if Veyl dies, your site doesn't notice</sub></td>
+    </tr>
+  </table>
 
   <h3><a href="#quick-start">Run it locally in 2 minutes →</a></h3>
 
@@ -30,6 +40,7 @@
     <a href="#veyl-in-30-seconds">In 30 seconds</a> ·
     <a href="#ask-it-anything-optional-ai">AI</a> ·
     <a href="#head-to-head">Head to head</a> ·
+    <a href="#runs-on-almost-nothing">Runs on almost nothing</a> ·
     <a href="#why-veyl">Why Veyl</a> ·
     <a href="#how-it-works">How it works</a> ·
     <a href="#screenshots">Screenshots</a> ·
@@ -45,11 +56,11 @@
 
 ## Veyl in 30 seconds
 
-**The problem.** AI hacking agents are here. Point one at a website and it explores on its own: it reads your pages, guesses that you run Next.js, tries to download your `.env` file with your passwords in it, gets blocked, and **tries something else**. A firewall looks at one request at a time, so each try looks small and harmless on its own. The whole attack gets through one piece at a time.
+**The problem.** AI hacking agents explore a site on their own. One reads your pages, works out that you run Next.js, asks for your `.env` file, gets blocked and **tries something else**. A firewall judges one request at a time, so each try looks harmless and the attack gets through piece by piece.
 
-**What Veyl does.** Veyl watches the whole story instead of single requests. When the same visitor hunts for secret files, comes back, switches tactics and keeps going, Veyl notices, explains it in plain words and, when you allow it, tells your Vercel Firewall to shut that visitor out.
+**What Veyl does.** Veyl follows each visitor across all their requests. When one hunts for secret files, comes back and switches tactics, Veyl explains what happened in plain words and, if you allow it, has your Vercel Firewall shut that visitor out.
 
-**What it doesn't do.** Veyl never sits between your visitors and your site. No proxy, no DNS change, no code to install. If Veyl crashes, your site doesn't notice. And it is built to **never block someone it shouldn't**: real people, Googlebot, ChatGPT and other AI assistants keep working.
+**What you need.** A Vercel project with a Log Drain (one click in Veyl) and a small server. Veyl never sits between your visitors and your site, and it is built to **never block someone it shouldn't**: real people, Googlebot, ChatGPT and other AI assistants keep working.
 
 ### What an attack looks like in Veyl
 
@@ -65,6 +76,16 @@
 ```
 
 Your firewall saw seven unrelated requests. Veyl saw one agent working through a checklist. Then it shows you every piece of evidence, how sure it is, what it is still unsure about, and **what got past your firewall that Veyl caught** (the Protection Delta).
+
+### Honeypots: let the attackers trap themselves
+
+```bash
+npx veyl-decoys /internal-api-xxxxxxxxxx   # the exact command is in your dashboard
+```
+
+One command adds a fake internal API to your site: a staff login page, a "leaked" config backup, an API spec with about 150 internal calls and pages of fake customer records. It is about 30 static files, and nothing runs on your site. The path is secret and appears only as a `Disallow` line in `robots.txt`.
+
+Google and honest AI crawlers obey `Disallow`, so they never go there. Attack bots and AI agents read `robots.txt` precisely to find hidden paths, and then spend their time on fake data. Every request under that path is an attacker announcing itself. The fake values unlock nothing.
 
 ### Ask it anything (optional AI)
 
@@ -95,6 +116,18 @@ The same 167,662 modeled requests (2,839 normal visitors, 997 attackers includin
 | Fail2ban | 4% | 0 | 0 | No |
 
 CRS stops a few more attackers because it sits inline, but at its gentlest setting it also blocked 1 in 8 normal visitors: people searching for words like "select", OAuth callbacks, office networks. CrowdSec and Fail2ban never touch a normal visitor, but miss most attackers. **Veyl stopped most attackers without treating a single normal visitor as one.** Its 32 blocked requests were one request each for `/.env` from people who followed a spam link; Veyl denies that single file and never bans them from the site. Every visitor here is a model, not real traffic, and the run predates the WPScan improvement in this release. Reproduce it with [engine/tools/compare](engine/tools/compare/README.md).
+
+## Runs on almost nothing
+
+| | |
+|---|---|
+| **Server** | One 1 GB VM runs everything: engine, database, dashboard and HTTPS |
+| **Engine RAM** | Capped at 256 MB. A single Go binary that uses only the standard library, plus SQLite |
+| **Data from Vercel** | Only your Log Drain and the firewall API. No proxy, agent or SDK on your site |
+| **Drain cost** | Vercel charges $0.50 per GB, about $0.50 per million requests. The dashboard shows your real number |
+| **Firewall cost** | $0. Veyl only uses free rule types and never turns on a paid Vercel feature |
+| **Your site** | 0 extra hops and 0 ms of added latency. If Veyl goes down, your site keeps working as normal |
+| **Scale** | Simulated 10,000 projects at 7–15 µs per project, per poll |
 
 ## Why Veyl
 
@@ -146,7 +179,7 @@ Veyl only ever creates, edits or deletes rules named `veyl:*`. Your own rules ar
 | Custom rules: `deny` + persistent action (guards) | ✅ persistent actions need Pro or Enterprise |
 | Single `veyl:enforce` IP-list rule | ✅ |
 | Observability query API | ❌ requires Observability Plus |
-| Log Drains | ❌ paid, out of scope |
+| Log Drains | ✅ one click, Vercel Pro, about $0.50 per million requests |
 | Rate limiting, managed rulesets, bot conditions | ❌ priced features, never enabled |
 
 </details>
