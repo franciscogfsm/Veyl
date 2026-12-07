@@ -37,13 +37,14 @@ export function Panel({ title, action, children, className, sub }: { title?: Rea
 
 /* ---------- Buttons ---------- */
 
-type BtnVariant = "primary" | "secondary" | "ghost" | "danger";
+type BtnVariant = "primary" | "secondary" | "ghost" | "danger" | "accent";
 const btn: Record<BtnVariant, string> = {
   primary:
     "bg-fg text-bg hover:opacity-90 shadow-[0_1px_0_rgb(255_255_255/0.25)_inset,0_6px_20px_-8px_rgb(97_147_170/0.6)]",
   secondary: "glass glass-strong text-fg hover:bg-[var(--glass-2)]",
   ghost: "text-fg-2 hover:text-fg hover:bg-accent-soft",
   danger: "bg-ember/15 text-ember ring-1 ring-ember/30 hover:bg-ember/20",
+  accent: "bg-accent-soft text-accent ring-1 ring-steel/35 hover:bg-steel/20",
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: BtnVariant; size?: "sm" | "md" | "lg" }>(

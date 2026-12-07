@@ -207,13 +207,15 @@ export function Evidence({ id }: { id: string }) {
         actions={
           <>
             <LabelControl inc={inc} />
-            {live ? (
-              <ConfirmButton variant="secondary" label="Unblock" confirmLabel={`Unblock ${inc.source}`} onConfirm={() => c.actions.rollback(live.id)} />
-            ) : !inc.crawler && (
-              <ConfirmButton label="Block for 1h" confirmLabel={`Block ${inc.source}`} onConfirm={() => c.actions.block(inc.id)} />
-            )}
-            <ConfirmButton variant="danger-text" label="Delete" confirmLabel="Delete incident and unblock" onConfirm={async () => { await c.actions.deleteIncident(inc.id); go(c.base + "/incidents"); }} />
-            <ButtonLink href={`${c.base}/replay/${inc.id}`} variant="primary"><Play className="size-3.5" /> Attack Replay</ButtonLink>
+            <span className="flex flex-wrap items-center gap-x-4">
+              {live ? (
+                <ConfirmButton variant="danger-text" label="Unblock" confirmLabel={`Unblock ${inc.source}`} onConfirm={() => c.actions.rollback(live.id)} />
+              ) : !inc.crawler && (
+                <ConfirmButton variant="danger-text" label="Block for 1h" confirmLabel={`Block ${inc.source}`} onConfirm={() => c.actions.block(inc.id)} />
+              )}
+              <ConfirmButton variant="danger-text" label="Delete" confirmLabel="Delete incident and unblock" onConfirm={async () => { await c.actions.deleteIncident(inc.id); go(c.base + "/incidents"); }} />
+            </span>
+            <ButtonLink href={`${c.base}/replay/${inc.id}`} variant="accent"><Play className="size-3.5" /> Attack Replay</ButtonLink>
           </>
         }
       />
