@@ -61,7 +61,7 @@ export default function Docs() {
               Veyl engine (Go) ──▶ SQLite (WAL, embedded, one file)
                   ▲   HTTPS (Caddy, automatic TLS)
                   │
-          Dashboard (Next.js on Vercel)`}</Code>
+          Dashboard (Next.js, same machine or Vercel)`}</Code>
         <P>The engine is one Go binary with independent modules: provider client, adaptive poller, normalizer, detection, Protection Delta, mitigation manager, sensor compiler, audit log and API. It polls each project on a bounded worker pool with adaptive intervals between 30 seconds and 5 minutes, honours provider rate-limit headers, and degrades gracefully. Its work scales with the number of projects, not with their traffic.</P>
         <P>State lives in one embedded SQLite file in WAL mode. A single writer connection commits batched transactions, and a small read-only pool serves queries through prepared statements. Migrations are versioned and run automatically at startup. The storage layer sits behind one Go interface, so a PostgreSQL backend can replace it without touching the engine or the API.</P>
 
@@ -104,13 +104,12 @@ export default function Docs() {
         <P>Veyl never collects request bodies, headers, cookies or credentials. Provider credentials are AES-256-GCM encrypted with a rotatable keyring and bound to their record ID. Every API route and every storage query is tenant-scoped on the server. The database is never exposed: only the engine can open it. The audit log is hash-chained and append-only (enforced by a trigger). Retention runs hourly: incidents are deleted after 30 days, source IPs in closed incidents are pseudonymized (HMAC) after 7 days, and audit entries are kept for 365 days. Consistent backups are written daily. Tenant data can be erased with one API call.</P>
 
         <H id="selfhost">Self-hosting</H>
-        <Code>{`git clone ${GITHUB} && cd Veyl
-cp .env.example .env          # VEYL_API_DOMAIN, VEYL_MASTER_KEYS, VEYL_APP_ORIGIN
-docker compose up -d          # engine + Caddy (HTTPS); data in the veyl_data volume
+        <Code>{`# On the VM: engine + dashboard + Caddy (HTTPS), then prints your login link
+curl -fsSL ${GITHUB.replace("github.com", "raw.githubusercontent.com")}/main/scripts/install.sh | sh
 
 # Try it with no Vercel account: real engine + simulated provider
 docker compose run --rm -p 8080:8080 engine serve --sim`}</Code>
-        <P>The dashboard deploys to Vercel. The engine runs on any small Linux VM; 2 vCPU and 1 GB RAM is enough. See <C>deploy/vps.md</C> for setup, backups and restore.</P>
+        <P>Everything runs on one small Linux VM; 2 vCPU and 1 GB RAM is enough. Without a domain, the installer uses a free sslip.io hostname for the VM&apos;s IP; pass your own with <C>sh -s -- veyl.example.com</C>. Running it again updates Veyl. The dashboard can also be hosted on Vercel. See <C>deploy/vps.md</C> for setup, backups and restore.</P>
 
         <H id="api">Engine API</H>
         <Code>{`POST   /api/v1/auth/signup | login | logout email + password sessions

@@ -164,7 +164,8 @@ function DemoProvider({ base, children }: { base: string; children: ReactNode })
  * only the user's session token is sent.
  * ------------------------------------------------------------------ */
 
-export const API = process.env.NEXT_PUBLIC_VEYL_API_URL ?? "http://localhost:8080";
+/** Engine base URL. "/" (the one-machine Docker install) becomes "": same-origin calls. */
+export const API = (process.env.NEXT_PUBLIC_VEYL_API_URL ?? "http://localhost:8080").replace(/\/+$/, "");
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const token = await getToken();

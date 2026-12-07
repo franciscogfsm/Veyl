@@ -1,5 +1,5 @@
-# Veyl API server for a small VPS (tested target: 2 vCPU, 1 GB RAM, Ubuntu 24.04).
-# The dashboard runs on Vercel; this stack is the engine + Caddy (automatic HTTPS).
+# Veyl on one small VPS (tested target: 2 vCPU, 1 GB RAM, Ubuntu 24.04): engine + dashboard,
+# behind Caddy (automatic HTTPS) on a single address. scripts/install.sh sets all of it up.
 #
 #   cp .env.example .env    # set VEYL_API_DOMAIN, VEYL_MASTER_KEYS, VEYL_APP_ORIGIN
 #   docker compose up -d
@@ -36,6 +36,20 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
+  web:
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_SITE_URL: https://${VEYL_API_DOMAIN:?set VEYL_API_DOMAIN in .env}
+    restart: unless-stopped
+    expose: ["3000"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    environment:
+      NODE_OPTIONS: --max-old-space-size=128 # measured ~80 MB resident
+    logging: *logs
+
   caddy:
     image: caddy:2.10-alpine
     restart: unless-stopped
@@ -53,6 +67,8 @@ services:
     depends_on:
       engine:
         condition: service_healthy
+      web:
+        condition: service_started
     logging: *logs
 
 volumes:

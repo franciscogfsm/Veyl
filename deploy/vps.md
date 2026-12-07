@@ -1,9 +1,10 @@
-# Deploying the Veyl API on a small VPS
+# Deploying Veyl on a small VPS
 
 Target: Ubuntu 24.04, 2 vCPU, 1 GB RAM (+ swap), Docker. Tested sizing: an Azure B1ms-class VM.
-The dashboard is deployed separately on Vercel. This server runs only the engine and Caddy.
+This server runs the engine, the dashboard and Caddy on one address. (The dashboard can run on
+Vercel instead; see step 3.)
 
-Steady-state footprint: the engine is capped at 256 MB (`GOMEMLIMIT=200MiB`), Caddy at 128 MB,
+Steady-state footprint: the engine is capped at 256 MB (`GOMEMLIMIT=200MiB`), the dashboard at 256 MB (it uses about 80 MB), Caddy at 128 MB,
 and SQLite uses at most ~20 MB of page cache (4 MB per connection × 5). Detection state is
 about 33 KB per active project in the synthetic scale benchmark, so 256 MB comfortably covers
 a few thousand projects. Above that, raise `mem_limit` and `GOMEMLIMIT` together.
@@ -13,47 +14,52 @@ Google, Bing, Apple, DuckDuckGo, OpenAI, Perplexity and Common Crawl.
 
 ## 1. Network and DNS
 
-- Create a DNS `A` record, e.g. `api.example.com`, pointing at the VM's public IP.
+- Optional: create a DNS `A` record, e.g. `veyl.example.com`, pointing at the VM's public IP. Without
+  one, the installer uses `<ip-with-dashes>.sslip.io`, a free hostname that resolves to the VM.
 - In Azure, the VM's **Network Security Group** must allow inbound TCP 80 and 443 (and UDP 443 for HTTP/3).
   Keep SSH (22) limited to your IP. The engine port (8080) is never published.
 
 ## 2. Install and configure
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/franciscogfsm/Veyl/main/scripts/install.sh | sh -s -- api.example.com https://<your-project>.vercel.app
+curl -fsSL https://raw.githubusercontent.com/franciscogfsm/Veyl/main/scripts/install.sh | sh                          # free sslip.io hostname
+curl -fsSL https://raw.githubusercontent.com/franciscogfsm/Veyl/main/scripts/install.sh | sh -s -- veyl.example.com   # your own domain
 ```
 
 The script clones the repository to `~/veyl` (`VEYL_DIR` overrides it), adds a 2 GB swap file if the
 VM has under 2 GB of RAM and no swap, installs Docker if it is missing, writes `.env` with a fresh
-`VEYL_MASTER_KEYS`, runs `docker compose up -d --build` and waits for `https://api.example.com/healthz`.
+`VEYL_MASTER_KEYS`, builds the engine and dashboard images one at a time, starts everything and waits
+until `https://<domain>/healthz` and `/login` answer. It ends by printing your login link.
 An existing `.env` is never overwritten, and running the command again updates Veyl. From a checkout,
-`./scripts/install.sh <domain> <dashboard-url>` does the same without cloning. To do it by hand instead:
+`./scripts/install.sh [domain]` does the same without cloning. To do it by hand instead:
 
 ```bash
 cp .env.example .env
 docker compose run --rm engine keygen     # paste the output into .env as VEYL_MASTER_KEYS
-nano .env                                 # VEYL_API_DOMAIN, VEYL_APP_ORIGIN (your Vercel URL)
-docker compose up -d --build
-curl https://api.example.com/healthz      # {"status":"ok"}
+nano .env                                 # VEYL_API_DOMAIN, VEYL_APP_ORIGIN=https://<VEYL_API_DOMAIN>
+docker compose build engine && docker compose build web && docker compose up -d
+curl https://veyl.example.com/healthz     # {"status":"ok"}
 ```
 
 **Back up `VEYL_MASTER_KEYS` somewhere safe.** Provider credentials in the database are
 encrypted with it. Without it, a database backup cannot be used to reconnect projects.
 
-## 3. Dashboard on Vercel
+## 3. Optional: dashboard on Vercel instead
 
-Import the `web/` directory as a Vercel project and set:
+The dashboard already runs on the server at `https://<domain>`. To host it on Vercel as well,
+import the `web/` directory as a Vercel project and set:
 
 ```
 NEXT_PUBLIC_VEYL_API_URL=https://api.example.com
 NEXT_PUBLIC_SITE_URL=https://<your-project>.vercel.app
 ```
 
-`VEYL_APP_ORIGIN` on the server must equal the dashboard's origin (comma-separate several).
+Then add the Vercel URL to `VEYL_APP_ORIGIN` on the server (comma-separated, keep `https://<domain>`)
+and run `docker compose up -d`.
 
 ## 4. Create your account
 
-Open the dashboard → **Sign in** → **Create account**. With `VEYL_ALLOW_SIGNUP=first` (the
+Open `https://<domain>/login`. On a fresh install it asks you to create the owner account. With `VEYL_ALLOW_SIGNUP=first` (the
 default), sign-up closes as soon as that first account exists. Set `true` for public sign-ups.
 
 ## 5. Data, backups and restore

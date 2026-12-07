@@ -1,8 +1,14 @@
-# Automatic HTTPS (Let's Encrypt) for the engine API. The dashboard is on Vercel.
+# Automatic HTTPS (Let's Encrypt). One address: the engine API and the dashboard.
 {$VEYL_API_DOMAIN} {
 	encode zstd gzip
 	header -Server
-	reverse_proxy engine:8080 {
-		flush_interval -1 # Server-Sent Events for Live Activity
+	@engine path /api/* /oauth/* /healthz
+	handle @engine {
+		reverse_proxy engine:8080 {
+			flush_interval -1 # Server-Sent Events for Live Activity
+		}
+	}
+	handle {
+		reverse_proxy web:3000
 	}
 }

@@ -54,7 +54,7 @@ export function Connect() {
     if (!conn || demo) return;
     const pending = sessionStorage.getItem("veyl.pendingWrite");
     if (pending) { sessionStorage.removeItem("veyl.pendingWrite"); grantWrite(pending, conn); return; }
-    api<{ id: string; name: string }[]>(`/api/v1/connections/${conn}/projects`).then((p) => { setProjects(p); setStep(1); }).catch((e) => toast({ title: "Could not list projects", body: String(e.message ?? e), tone: "danger" }));
+    api<{ id: string; name: string }[]>(`/api/v1/connections/${conn}/projects`).then((p) => { setProjects(p); if (p.length === 1) setChosen(p[0].id); setStep(1); }).catch((e) => toast({ title: "Could not list projects", body: String(e.message ?? e), tone: "danger" }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn, demo, toast]);
 
@@ -138,6 +138,7 @@ export function Connect() {
           {step === 1 && (
             <Glass className="p-6">
               <p className="text-[15px] font-medium">Select a project</p>
+              {projects.length === 0 && <p className="mt-2 text-[13px] leading-relaxed text-fg-3">No projects found. Check that the token or authorization covers the team that owns the project, then go back and connect again.</p>}
               <ul className="mt-4 space-y-2">
                 {projects.map((p) => (
                   <li key={p.id}>
@@ -149,9 +150,9 @@ export function Connect() {
                 ))}
               </ul>
               <label className="mt-4 flex items-center gap-3 text-[12.5px] text-fg-3">
-                Plan (sets rule capacity)
+                Your Vercel plan
                 <select value={plan} onChange={(e) => setPlan(e.target.value)} className="h-8 rounded-lg bg-transparent px-2 ring-1 ring-line-2">
-                  <option value="hobby">Hobby (3 rules)</option><option value="pro">Pro (40)</option><option value="enterprise">Enterprise (250)</option>
+                  <option value="hobby">Hobby</option><option value="pro">Pro</option><option value="enterprise">Enterprise</option>
                 </select>
               </label>
               <Button variant="primary" className="mt-5" disabled={!chosen || busy} onClick={create}>Start Shadow Mode</Button>
@@ -159,7 +160,13 @@ export function Connect() {
           )}
           {step === 2 && (
             <Glass className="p-6">
-              <div className="flex items-center gap-3"><ShieldCheck className="size-5 text-veyl" /><p className="text-[15px] font-medium">Shadow Mode is running</p></div>
+              <div className="flex items-center gap-3">
+                <motion.span initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 420, damping: 16, delay: 0.1 }} className="relative grid size-9 place-items-center rounded-full bg-accent-soft">
+                  <motion.span initial={{ scale: 1, opacity: 0.5 }} animate={{ scale: 1.9, opacity: 0 }} transition={{ duration: 1.2, delay: 0.3 }} className="absolute inset-0 rounded-full ring-2 ring-veyl" aria-hidden />
+                  <ShieldCheck className="size-5 text-veyl" />
+                </motion.span>
+                <p className="text-[15px] font-medium">Shadow Mode is running</p>
+              </div>
               <p className="mt-2 text-[13px] leading-relaxed text-fg-3">Veyl is reading your firewall&apos;s outcomes. Nothing is blocked and nothing has changed. First insights appear after the first poll, about a minute after Vercel publishes telemetry.</p>
               <div className="mt-5 flex flex-wrap gap-2">
                 <Button variant="primary" onClick={() => setStep(3)}>Next: add sensors</Button>

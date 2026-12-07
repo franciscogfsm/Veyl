@@ -160,7 +160,8 @@ func readCredentials(r *http.Request) (credentials, error) {
 
 func (s *Server) authConfig(w http.ResponseWriter, r *http.Request) {
 	o := s.OAuth
-	writeJSON(w, 200, map[string]any{"signup": s.signupOpen(),
+	open := s.signupOpen()
+	writeJSON(w, 200, map[string]any{"signup": open, "setup": open && s.FirstSignup, // setup: waiting for the owner's account
 		"oauth": map[string]bool{"read": o != nil && o.Read.Configured(), "write": o != nil && o.Write.Configured()}})
 }
 

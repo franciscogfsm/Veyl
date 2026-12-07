@@ -27,13 +27,17 @@ export async function getToken(): Promise<string | null> {
   return sessionStorage.getItem(SELF_KEY) ?? readSession()?.token ?? null;
 }
 
-/** Whether this engine accepts new accounts. */
-export async function signupEnabled(): Promise<boolean> {
+export type EngineConfig = { signup: boolean; setup: boolean };
+
+/** What this engine allows (setup: no account exists yet). null when the dashboard cannot reach it. */
+export async function engineConfig(): Promise<EngineConfig | null> {
   try {
     const r = await fetch(`${API}/api/v1/auth/config`);
-    return r.ok && (await r.json()).signup === true;
+    if (!r.ok) return null;
+    const b = await r.json();
+    return { signup: b.signup === true, setup: b.setup === true };
   } catch {
-    return false;
+    return null; // network error or CORS: wrong NEXT_PUBLIC_VEYL_API_URL, engine down, or this origin not in VEYL_APP_ORIGIN
   }
 }
 

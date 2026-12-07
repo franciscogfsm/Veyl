@@ -12,6 +12,7 @@ export function dateTime(iso: string) {
 }
 
 export function ago(iso: string, now: Date) {
+  if (!iso || iso.startsWith("0001")) return "not yet"; // Go's zero time: it never happened
   const raw = (now.getTime() - new Date(iso).getTime()) / 1000;
   if (raw < 0) return `${time(iso)} UTC`; // ahead of the (demo replay) clock: show the absolute time
   const s = raw;

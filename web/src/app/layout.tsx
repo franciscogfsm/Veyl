@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { MotionConfig } from "motion/react";
 import "./globals.css";
 import { CursorLight } from "@/components/ui/cursor-light";
 import { Toaster } from "@/components/ui/toast";
@@ -44,7 +45,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-dvh">
         <div className="environment" aria-hidden />
         <CursorLight />
-        <Toaster>{children}</Toaster>
+        <MotionConfig reducedMotion="user">
+          <Toaster>{children}</Toaster>
+        </MotionConfig>
       </body>
     </html>
   );

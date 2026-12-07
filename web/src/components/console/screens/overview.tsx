@@ -7,7 +7,7 @@ import { ConfBadge, DeltaBadge, Loading, PageHeader, TextLink, activitySeries } 
 import { Badge, ButtonLink, Glass, Panel, Stat } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
 import { ago, dur, fam, n } from "@/lib/format";
-import type { DeltaReport } from "@/lib/types";
+import type { DeltaReport, Health } from "@/lib/types";
 
 export function deltaFlows(d: DeltaReport) {
   const partial = d.byClass.partially_mitigated ?? 0;
@@ -50,7 +50,7 @@ export function Overview() {
     <>
       <PageHeader
         title="Overview"
-        description={c.kind === "demo" ? "A 130-minute synthetic scenario, processed by the real Veyl engine. Your firewall's outcomes and Veyl's detections, side by side." : `Last telemetry ${h?.lastSuccess ? ago(h.lastSuccess, c.now) : "pending"}.`}
+        description={c.kind === "demo" ? "A 130-minute synthetic scenario, processed by the real Veyl engine. Your firewall's outcomes and Veyl's detections, side by side." : <LiveStatus h={h} now={c.now} healthHref={c.base + "/health"} />}
         actions={replay && <ButtonLink href={`${c.base}/replay/${replay.id}`} variant="primary"><Play className="size-3.5" /> Replay latest attack</ButtonLink>}
       />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -67,12 +67,13 @@ export function Overview() {
           {s.labels.length > 1 ? (
             <AreaChart labels={s.labels} series={[{ key: "m", label: "Mitigated", color: "var(--data-vercel)", values: s.mitigated }, { key: "o", label: "Observed", color: "var(--data-veyl)", values: s.observed }]} height={230} />
           ) : (
-            <p className="py-16 text-center text-[13px] text-fg-3">Waiting for the first telemetry window.</p>
+            <p className="py-16 text-center text-[13px] text-fg-3">Waiting for the first telemetry window. Vercel publishes it about a minute after the requests.</p>
           )}
         </Panel>
       </div>
       <div className="mt-4 grid gap-4 xl:grid-cols-[1.35fr_1fr]">
         <Panel title="Incidents" sub="Deduplicated per source, explained, never auto-blocked in Shadow Mode" action={<TextLink href={c.base + "/incidents"}>All incidents</TextLink>}>
+          {top.length === 0 && <p className="py-10 text-center text-[13px] leading-relaxed text-fg-3">No suspicious sources yet. When Veyl finds one, it appears here with the evidence and the reason.</p>}
           <ul className="-mx-2 divide-y divide-line">
             {top.map((i) => (
               <li key={i.id}>
@@ -107,5 +108,25 @@ export function Overview() {
         </Panel>
       </div>
     </>
+  );
+}
+
+/** One line that says whether Veyl is working right now, and what to do when it is not. */
+function LiveStatus({ h, now, healthHref }: { h?: Health; now: Date; healthHref: string }) {
+  if (h && h.consecutiveErrors > 0) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-2">
+        <span className="size-1.5 rounded-full bg-ember" />
+        <span className="text-fg-2">Can&apos;t read your firewall{h.missingPermission ? `: the token needs ${h.missingPermission}` : ""}.</span>
+        <Link href={healthHref} className="underline underline-offset-4 hover:text-fg">See what&apos;s wrong</Link>
+      </span>
+    );
+  }
+  const first = !h || ago(h.lastSuccess, now) === "not yet";
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span className="pulse-dot size-1.5 rounded-full bg-steel" />
+      {first ? "Checking your firewall for the first time. Results in about a minute." : `Watching. Last check ${ago(h.lastSuccess, now)}.`}
+    </span>
   );
 }

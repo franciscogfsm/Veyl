@@ -30,7 +30,7 @@ export function Projects() {
                 <span className="text-fg-3">Plan</span><span className="text-right">{p.plan}</span>
                 <span className="text-fg-3">Sensors</span><span className="text-right">{p.sensors_installed ? `${p.health?.sensorRules?.length ?? 7} log rules` : "not installed"}</span>
                 <span className="text-fg-3">Access</span><span className="text-right">{p.write_connection_id ? "read + write" : "read-only"}</span>
-                <span className="text-fg-3">Last telemetry</span><span className="text-right">{p.health?.lastSuccess && !p.health.lastSuccess.startsWith("0001") ? ago(p.health.lastSuccess, c.now) : "—"}</span>
+                <span className="text-fg-3">Last telemetry</span><span className="text-right">{p.health ? ago(p.health.lastSuccess, c.now) : "—"}</span>
               </div>
             </Glass>
           ))}

@@ -197,14 +197,14 @@ func TestFirstSignupOnly(t *testing.T) {
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	hs := httptest.NewServer(srv.Handler())
 	defer hs.Close()
-	if _, body := get(t, hs.URL, "/api/v1/auth/config", ""); !strings.Contains(body, `"signup":true`) {
+	if _, body := get(t, hs.URL, "/api/v1/auth/config", ""); !strings.Contains(body, `"setup":true`) || !strings.Contains(body, `"signup":true`) {
 		t.Fatalf("fresh deployment must allow the owner to sign up: %s", body)
 	}
 	signup(t, hs.URL, "owner@example.com")
 	if code, _ := post(t, hs.URL, "/api/v1/auth/signup", "", map[string]string{"email": "late@example.com", "password": "correct horse battery"}); code != 403 {
 		t.Fatalf("second sign-up must be refused: %d", code)
 	}
-	if _, body := get(t, hs.URL, "/api/v1/auth/config", ""); !strings.Contains(body, `"signup":false`) || !strings.Contains(body, `"oauth":{"read":false,"write":false}`) {
+	if _, body := get(t, hs.URL, "/api/v1/auth/config", ""); !strings.Contains(body, `"setup":false`) || !strings.Contains(body, `"signup":false`) || !strings.Contains(body, `"oauth":{"read":false,"write":false}`) {
 		t.Fatalf("config after owner sign-up: %s", body)
 	}
 }

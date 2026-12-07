@@ -133,17 +133,19 @@ cd web && npm ci && npm run dev                # http://localhost:3000
 
 Open `/demo` for the public demo, or go to `/login` → *Self-hosted engine token* → `dev` for the live console.
 
-### Deploy: API on a VPS, dashboard on Vercel
+### Deploy: one machine, one command
 
-The engine is one Go binary with an embedded SQLite database. It runs comfortably on a VM with 2 vCPU and 1 GB of RAM. Point a DNS record at the VM, open ports 80 and 443, then:
+Veyl (engine, SQLite database and dashboard) runs on one VM with 2 vCPU and 1 GB of RAM. Open ports 80 and 443, then run on the VM:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/franciscogfsm/Veyl/main/scripts/install.sh | sh -s -- api.example.com https://veyl-you.vercel.app
+curl -fsSL https://raw.githubusercontent.com/franciscogfsm/Veyl/main/scripts/install.sh | sh
 ```
 
-That one command clones Veyl to `~/veyl`, installs Docker (plus a 2 GB swap file on a VM with under 2 GB of RAM and no swap), generates the encryption key, writes `.env`, starts the engine behind Caddy (automatic HTTPS) and waits until `https://api.example.com/healthz` answers. Running it again updates Veyl and keeps the existing `.env`. Prefer to read it first? Run `git clone https://github.com/franciscogfsm/Veyl && cd Veyl && ./scripts/install.sh` instead. It is the same script, about 100 lines.
+When it finishes it prints your link, e.g. `https://20-1-2-3.sslip.io/login`. Open it and create your account. It becomes the owner and sign-up closes right after. Then connect a Vercel project.
 
-Then deploy the dashboard: [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ffranciscogfsm%2FVeyl&root-directory=web&env=NEXT_PUBLIC_VEYL_API_URL&envDescription=Your%20Veyl%20API%20URL%2C%20e.g.%20https%3A%2F%2Fapi.example.com). Open `/login` and create your account. Sign-up closes by itself after the first account. Full guide, including backups and restore: [deploy/vps.md](deploy/vps.md).
+What the command does: clones Veyl to `~/veyl`, installs Docker (plus a 2 GB swap file on a VM with under 2 GB of RAM and no swap), generates the encryption key, builds and starts the engine and dashboard behind Caddy (automatic HTTPS), and waits until both answer. With no domain it detects the VM's public IP and uses a free [sslip.io](https://sslip.io) hostname that resolves to it. For your own domain, point its DNS A record at the VM and add it: `... | sh -s -- veyl.example.com`. Running the command again updates Veyl and keeps `.env`. Prefer to read it first? `git clone https://github.com/franciscogfsm/Veyl && cd Veyl && ./scripts/install.sh` runs the same script.
+
+The dashboard can also run on Vercel instead: [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ffranciscogfsm%2FVeyl&root-directory=web&env=NEXT_PUBLIC_VEYL_API_URL&envDescription=Your%20Veyl%20API%20URL%2C%20e.g.%20https%3A%2F%2Fapi.example.com), then add its URL to `VEYL_APP_ORIGIN` on the server. Full guide, including backups and restore: [deploy/vps.md](deploy/vps.md).
 
 > [!IMPORTANT]
 > Back up `VEYL_MASTER_KEYS`. Without it, stored Vercel credentials cannot be decrypted and every connection must be re-authorized.

@@ -275,8 +275,7 @@ export function Limitations() {
 /* ---------------- Open source ---------------- */
 
 const CLONE = [
-  `curl -fsSL ${GITHUB.replace("github.com", "raw.githubusercontent.com")}/main/scripts/install.sh \\`,
-  "  | sh -s -- api.example.com https://veyl-you.vercel.app",
+  `curl -fsSL ${GITHUB.replace("github.com", "raw.githubusercontent.com")}/main/scripts/install.sh | sh`,
 ];
 
 export function OpenSource() {
