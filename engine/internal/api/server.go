@@ -589,6 +589,7 @@ func (s *Server) getIncident(w http.ResponseWriter, r *http.Request, p principal
 			mits = append(mits, m)
 		}
 	}
+	i.Outlook = s.Eng.Detect.Outlook(i.ProjectID, i.Source, i.ID)
 	writeJSON(w, 200, map[string]any{"incident": i, "mitigations": mits})
 }
 

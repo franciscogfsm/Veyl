@@ -220,6 +220,20 @@ export function Evidence({ id }: { id: string }) {
         }
       />
       <IncidentStory key={inc.id} inc={inc} />
+      {inc.outlook && (
+        <section aria-labelledby="incident-outlook" className="mb-3 border-l-2 border-steel bg-accent-soft px-3 py-2.5 text-[13px] leading-snug">
+          <h2 id="incident-outlook" className="font-semibold">Why Veyl isn&apos;t blocking it</h2>
+          <ul className="mt-1 space-y-0.5 text-fg-2">
+            {inc.outlook.blockers.map((b) => <li key={b}>{b}</li>)}
+          </ul>
+          <p className="mt-2 text-fg-2">
+            {inc.outlook.next?.length
+              ? <>It reaches high, where Veyl acts on it, if this source <b className="font-medium text-fg">{inc.outlook.next.join(", or ")}</b>.</>
+              : "No single next request would make it high: it needs more independent evidence."}
+          </p>
+          <p className="mt-1 text-[12px] text-fg-3">Replayed through the detector with each request added. Not a guess.</p>
+        </section>
+      )}
       <div className="grid gap-x-6 gap-y-3 border-y border-line py-3 sm:grid-cols-2 xl:grid-cols-4">
         <section>
           <h2 className="text-[12px] text-fg-3">Detection score</h2>

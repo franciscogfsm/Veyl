@@ -198,6 +198,7 @@ type Incident struct {
 	Requests     []RequestSample   `json:"requests,omitempty"` // newest last; Log Drain only
 	Actor        *Attribution      `json:"actor,omitempty"`    // medium+ only
 	Label        Label             `json:"label,omitempty"`
+	Outlook      *Outlook          `json:"outlook,omitempty"` // below high only, computed when the incident is opened
 	Shadow       *ShadowDecision   `json:"shadow,omitempty"`
 	Status       string            `json:"status"` // open | closed
 }
@@ -249,4 +250,13 @@ type Mitigation struct {
 	AppliedAt  *time.Time       `json:"appliedAt,omitempty"`
 	ExpiresAt  time.Time        `json:"expiresAt"`
 	Actor      string           `json:"actor"`
+}
+
+// Outlook says why an incident is not high and what, exactly, would make it high. Each step is
+// a replay of the detector with one hypothetical request added, not an estimate.
+type Outlook struct {
+	Score    float64  `json:"score"`
+	Needed   float64  `json:"needed"`
+	Blockers []string `json:"blockers"` // why it is not high now
+	Next     []string `json:"next"`     // the smallest additions that would make it high and blocked
 }

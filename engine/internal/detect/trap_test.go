@@ -2,6 +2,7 @@ package detect
 
 import (
 	"bytes"
+	"strings"
 	"time"
 
 	"testing"
@@ -140,5 +141,38 @@ func TestSnapshotSurvivesRestart(t *testing.T) {
 		if i.Recommend {
 			t.Fatal("legitimate label lost across restart")
 		}
+	}
+}
+
+// The outlook names the exact next request that would make a medium incident high, and
+// computing it changes nothing in the real engine.
+func TestOutlook(t *testing.T) {
+	e := New(DefaultConfig())
+	ip := "198.51.100.30"
+	var inc model.Incident
+	for _, i := range e.Process("t", "p", []model.Observation{obs(ip, "secrets", 2, t0), obs(ip, "admin_probe", 2, t0)}, t0.Add(time.Minute)) {
+		inc = i
+	}
+	if inc.Confidence == model.ConfHigh || inc.ID == "" {
+		t.Fatalf("setup should be below high, got %s", inc.Confidence)
+	}
+	before := e.Incidents("p")[0]
+	o := e.Outlook("p", ip, inc.ID)
+	if o == nil || len(o.Blockers) == 0 || len(o.Next) == 0 {
+		t.Fatalf("expected blockers and a next step: %+v", o)
+	}
+	if after := e.Incidents("p")[0]; after.Score != before.Score || len(after.Timeline) != len(before.Timeline) || after.Confidence != before.Confidence {
+		t.Fatal("computing the outlook changed the real incident")
+	}
+	// The step it names really works.
+	got := model.ConfNone
+	for _, i := range e.Process("t", "p", []model.Observation{obs(ip, "secrets", 1, t0.Add(2*time.Minute))}, t0.Add(3*time.Minute)) {
+		got = i.Confidence
+	}
+	if strings.Contains(o.Next[0], "one more secret") && got != model.ConfHigh {
+		t.Fatalf("outlook promised high after one more secret file, got %s", got)
+	}
+	if e.Outlook("p", "203.0.113.99", "nope") != nil {
+		t.Fatal("unknown source must have no outlook")
 	}
 }

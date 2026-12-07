@@ -65,7 +65,7 @@ export function Story({ inc }: { inc: Incident }) {
 
   useEffect(() => {
     const el = listRef.current;
-    if (el && running) el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: reduce || !running ? "auto" : "smooth" });
   }, [shown, running, reduce]);
 
   // The whole attack, for the summary.
@@ -108,8 +108,11 @@ export function Story({ inc }: { inc: Incident }) {
             <span className="tabular text-[12px] text-fg-3">Step {n(Math.min(shown, steps.length))} of {n(steps.length)}</span>
             <div className="ml-auto"><Segmented layoutId="story-speed" value={speed} onChange={setSpeed} options={[{ value: "slow", label: "Slow" }, { value: "normal", label: "Normal" }, { value: "fast", label: "Fast" }]} /></div>
           </div>
-          <div className="mb-3 h-1 overflow-hidden rounded-full bg-line" aria-hidden>
-            <motion.div className="h-full bg-steel" animate={{ width: `${steps.length ? (shown / steps.length) * 100 : 0}%` }} transition={{ duration: 0.3 }} />
+          <div className="group relative mb-1 py-2">
+            <div className="h-1 overflow-hidden rounded-full bg-line transition-[height] group-hover:h-1.5">
+              <motion.div className="h-full bg-steel" animate={{ width: `${steps.length ? (shown / steps.length) * 100 : 0}%` }} transition={{ duration: 0.15 }} />
+            </div>
+            <input type="range" min={0} max={steps.length} value={Math.min(shown, steps.length)} aria-label="Seek" onChange={(e) => { setPlaying(false); setShown(+e.target.value); }} className="absolute inset-0 w-full cursor-pointer opacity-0" />
           </div>
           <ol ref={listRef} className="h-[max(280px,min(520px,calc(100dvh-400px)))] space-y-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-live="polite">
             {shown === 0 && <li className="py-12 text-center text-[13px] text-fg-3">Press play to watch the attack request by request.</li>}

@@ -114,6 +114,8 @@ export interface Incident {
   summary: string;
   recommendMitigation: boolean;
   recommendWhy: string;
+  /** Below high only: why, and the smallest next requests that would make it high (replayed, not estimated). */
+  outlook?: { score: number; needed: number; blockers: string[]; next: string[] | null };
   uncertainty: string[];
   coverage: { sensorsInstalled: boolean; families: string[] | null; missing: string[] | null; note: string };
   timeline?: TimelineEntry[];
