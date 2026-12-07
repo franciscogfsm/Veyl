@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowRight, RotateCcw, Sparkles, X } from "@/components/brand/icons";
 import { Button, Panel, cx } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
@@ -96,6 +96,32 @@ function Thinking({ label }: { label: string }) {
 type Story = { headline: string; happened: string; who: string; exposed: string };
 type Explained = { story: Story; model: string; usage: Answer["usage"] };
 
+type StoryState = { status: "loading" } | { status: "ready"; result: Explained } | { status: "error"; message: string };
+// Keep the explanation and any pending request across incident page mounts in this tab.
+const storyStates = new Map<string, StoryState>();
+const storySubscribers = new Set<() => void>();
+
+function subscribeToStories(listener: () => void) {
+  storySubscribers.add(listener);
+  return () => { storySubscribers.delete(listener); };
+}
+
+function publishStory(key: string, state: StoryState) {
+  storyStates.set(key, state);
+  storySubscribers.forEach((listener) => listener());
+}
+
+function loadStory(key: string, id: string, retry = false) {
+  const cached = storyStates.get(key);
+  if (cached?.status === "loading" || (cached && !retry)) return;
+
+  publishStory(key, { status: "loading" });
+  void api<Explained>(`/api/v1/incidents/${id}/explain`, { method: "POST" }).then(
+    (result) => publishStory(key, { status: "ready", result }),
+    (error) => publishStory(key, { status: "error", message: error instanceof Error ? error.message : String(error) }),
+  );
+}
+
 function Words({ text, delay = 0 }: { text: string; delay?: number }) {
   return (
     <>
@@ -108,23 +134,19 @@ function Words({ text, delay = 0 }: { text: string; delay?: number }) {
 
 const sections: [keyof Story, string][] = [["happened", "What happened"], ["who", "Who it looks like"], ["exposed", "Was anything exposed"]];
 
-/** The AI's read of an incident, at the top of its page. Runs on open when a key is set; the engine caches it per verdict. */
+/** The AI's read of an incident, reused across visits for the same verdict and model. */
 export function IncidentStory({ inc }: { inc: Incident }) {
   const c = useConsole();
-  const { config: cfg } = useAIConfig(c.kind === "live");
-  const [res, setRes] = useState<Explained>();
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string>();
-  const fetchStory = () =>
-    api<Explained>(`/api/v1/incidents/${inc.id}/explain`, { method: "POST" })
-      .then((r) => { setRes(r); setErr(undefined); }, (e) => setErr(e instanceof Error ? e.message : String(e)))
-      .finally(() => setBusy(false));
-  const onReady = useEffectEvent(() => { void fetchStory(); });
-  const ready = !!cfg?.configured;
-  useEffect(() => { if (ready) onReady(); }, [ready, inc.id]);
-  const loading = busy || (ready && !res && !err);
-  const retry = () => { setBusy(true); void fetchStory(); };
-  if (c.kind !== "live" || !cfg) return null;
+  const live = c.kind === "live";
+  const { config: cfg } = useAIConfig(live);
+  const ready = live && !!cfg?.configured;
+  const { id } = inc;
+  const storyKey = JSON.stringify([inc.tenantId, inc.projectId, id, inc.confidence, Math.round(inc.score), inc.signals.length, cfg?.model]);
+  const state = useSyncExternalStore(subscribeToStories, () => storyStates.get(storyKey), () => undefined);
+  useEffect(() => { if (ready) loadStory(storyKey, id); }, [ready, storyKey, id]);
+  const loading = ready && (!state || state.status === "loading");
+  const res = state?.status === "ready" ? state.result : undefined;
+  if (!live || !cfg) return null;
 
   const s = res?.story;
   return (
@@ -135,7 +157,7 @@ export function IncidentStory({ inc }: { inc: Incident }) {
           Veyl AI read
         </p>
         {ready ? (
-          !loading && <Button size="sm" variant="ghost" onClick={retry}><RotateCcw className="size-3" /> Try again</Button>
+          !loading && <Button size="sm" variant="ghost" onClick={() => loadStory(storyKey, id, true)}><RotateCcw className="size-3" /> Try again</Button>
         ) : (
           <ButtonLinkSmall href={c.base + "/settings"}>Add your OpenRouter key</ButtonLinkSmall>
         )}
@@ -153,8 +175,8 @@ export function IncidentStory({ inc }: { inc: Incident }) {
             <div className="h-5 w-3/5 skeleton" />
             <div className="grid gap-3 md:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="space-y-2"><div className="h-3 w-1/3 skeleton" /><div className="h-3 skeleton" /><div className="h-3 w-4/5 skeleton" /></div>)}</div>
           </motion.div>
-        ) : err ? (
-          <motion.p key="err" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="mt-3 text-[13px] text-ember" role="alert">{err}</motion.p>
+        ) : state?.status === "error" ? (
+          <motion.p key="err" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="mt-3 text-[13px] text-ember" role="alert">{state.message}</motion.p>
         ) : s ? (
           <motion.div key={s.headline + s.happened} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-3">
             {s.headline && <h2 className="text-[19px] leading-snug font-semibold tracking-[-0.015em] text-balance sm:text-[21px]"><Words text={s.headline} /></h2>}
