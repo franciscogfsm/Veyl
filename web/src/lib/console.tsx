@@ -322,7 +322,10 @@ function LiveProvider({ base, children }: { base: string; children: ReactNode })
         setAllowlist: (entries) => run("Allowlist saved", () => post(`${P}/allowlist`, { entries }, "PUT")),
         promoteGuard: (family, duration) => run(`Guard enabled: ${family}`, () => post(`${P}/guards`, { family, duration, confirm: true })),
         demoteGuard: (family) => run(`Guard removed: ${family}`, () => post(`${P}/guards/${family}`, undefined, "DELETE")),
-        installSensors: () => run("Sensors reconciled", () => post(`${P}/sensors`, { confirm: true })),
+        installSensors: () => run("Sensors reconciled", async () => {
+          const r = (await post(`${P}/sensors`, { confirm: true })) as { skipped?: string[] } | undefined;
+          if (r?.skipped?.length) throw new Error(`Vercel refused ${r.skipped.join(", ")}. The other sensors are installed.`);
+        }),
         refresh: async () => { await load(); },
       },
     };

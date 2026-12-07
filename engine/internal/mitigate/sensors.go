@@ -3,6 +3,7 @@ package mitigate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
@@ -52,25 +53,27 @@ func (m *Manager) InstallSensors(ctx context.Context, projectID, actor string, f
 	want := map[string]bool{}
 	for _, cr := range plan.Rules {
 		want[cr.Rule.Name] = true
-		if cur, ok := existing[cr.Rule.Name]; ok {
+		op := vercel.PatchOp{Action: "rules.insert", ID: nil, Value: cr.Rule}
+		cur, exists := existing[cr.Rule.Name]
+		if exists {
 			if sameRule(cur, cr.Rule) {
 				continue
 			}
-			if err := fw.Patch(ctx, pid, vercel.PatchOp{Action: "rules.update", ID: cur.ID, Value: cr.Rule}); err != nil {
-				return res, err
-			}
-			res.Updated = append(res.Updated, cr.Rule.Name)
-			continue
+			op = vercel.PatchOp{Action: "rules.update", ID: cur.ID, Value: cr.Rule}
 		}
-		if err := fw.Patch(ctx, pid, vercel.PatchOp{Action: "rules.insert", ID: nil, Value: cr.Rule}); err != nil {
+		if err := fw.Patch(ctx, pid, op); err != nil {
 			// Some condition types are reserved for paid tiers (402); one rejected rule (400) must not cost the others.
 			if vercel.IsStatus(err, 402) || vercel.IsStatus(err, 400) {
 				res.Skipped = append(res.Skipped, cr.Rule.Name)
 				continue
 			}
-			return res, err
+			return res, fmt.Errorf("%s: %w", cr.Rule.Name, err)
 		}
-		res.Inserted = append(res.Inserted, cr.Rule.Name)
+		if exists {
+			res.Updated = append(res.Updated, cr.Rule.Name)
+		} else {
+			res.Inserted = append(res.Inserted, cr.Rule.Name)
+		}
 	}
 	if len(res.Skipped) > 0 {
 		res.Plan.Warnings = append(res.Plan.Warnings, "refused by Vercel (plan or rule format): "+strings.Join(res.Skipped, ", "))
