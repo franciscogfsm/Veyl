@@ -29,7 +29,7 @@ export function Reveals() {
   return null;
 }
 
-const NAV_LINKS: [string, string][] = [["#how", "How it works"], ["#honeypots", "Honeypots"], ["#delta", "Protection Delta"], ["#pricing", "Pricing"], ["/docs", "Docs"]];
+const NAV_LINKS: [string, string][] = [["#how", "How it works"], ["#honeypots", "Honeypots"], ["#delta", "Protection Delta"], ["/docs", "Docs"]];
 
 export function Nav() {
   const [scrolled, setScrolled] = useState(false);
@@ -125,10 +125,10 @@ const LANES = [
 const PROBES = ["/.env", "/.git/config", "/backup.zip"];
 
 const STEPS = [
-  "An AI hacking agent hides in normal traffic. Each request looks harmless, so Vercel's firewall lets it in.",
-  "Veyl reads Vercel's logs from the side. It is never in the path, so it adds no delay.",
-  "Veyl connects the dots: one visitor hunting for your secrets, changing tactics.",
-  "Veyl adds a rule to Vercel's firewall. The agent is blocked, everyone else keeps going.",
+  "An AI hacking agent hides in normal traffic and gets past the firewall.",
+  "Veyl watches from the side. It is not a proxy, so your site stays just as fast.",
+  "Veyl spots the attacker by what it does.",
+  "Veyl blocks it. Everyone else keeps going.",
 ];
 
 export function ArchitectureFlow() {
@@ -150,7 +150,7 @@ export function ArchitectureFlow() {
   return (
     <div className="glass overflow-hidden p-2 sm:p-4">
       <div className="-mx-2 overflow-x-auto px-2 sm:mx-0 sm:px-0">
-        <svg viewBox="0 0 1000 390" className="h-auto w-full min-w-[660px] sm:min-w-0" role="img" aria-label="An AI hacking agent's requests pass Vercel's firewall and reach your site. Veyl, beside Vercel, reads its logs, detects the agent and adds a rule so Vercel blocks it, while people and AI assistants keep going.">
+        <svg viewBox="0 0 1000 390" className="h-auto w-full min-w-[660px] sm:min-w-0" role="img" aria-label="An AI hacking agent gets past the Vercel firewall. Veyl watches from the side, not as a proxy, spots the attacker and blocks it while everyone else keeps going.">
           <defs>
             <linearGradient id="gate" x1="0" x2="0" y1="0" y2="1">
               <stop offset="0" stopColor="var(--steel)" stopOpacity="0.55" />
@@ -173,7 +173,7 @@ export function ArchitectureFlow() {
           <rect x={GATE - 34} y={128} width={68} height={224} rx={18} fill="var(--glass-2)" stroke={blocked ? HIGH : "var(--line-2)"} strokeOpacity={blocked ? 0.6 : 1} style={{ transition: "stroke .5s" }} />
           <rect x={GATE - 5} y={136} width={10} height={208} rx={5} fill="url(#gate)" />
           <path d={`M${GATE - 44} 378 l7 -12 l7 12 z`} fill="var(--fg-2)" />
-          <text x={GATE - 32} y={377} fontSize={13} fontWeight={600} fill="var(--fg-2)">Vercel Firewall</text>
+          <text x={GATE - 25} y={377} fontSize={13} fontWeight={600} fill="var(--fg-2)">Vercel Firewall</text>
 
           {/* your site */}
           <rect x={870} y={128} width={110} height={224} rx={18} fill="var(--glass-2)" stroke="var(--line-2)" />
@@ -213,37 +213,36 @@ export function ArchitectureFlow() {
 
           {/* Veyl, beside the path */}
           <circle cx={GATE} cy={50} r={90} fill="var(--ice)" opacity={phase >= 1 ? 0.07 : 0.02} style={{ transition: "opacity .8s" }} />
-          <g transform={`translate(${GATE - 95} 26)`}>
+          <g transform={`translate(${GATE - 95} 26)`} opacity={phase === 0 ? 0.45 : 1} style={{ transition: "opacity .6s" }}>
             <rect width={190} height={46} rx={23} fill="var(--glass-2)" stroke={phase >= 1 ? "var(--ice)" : "var(--glass-edge)"} strokeOpacity={phase >= 1 ? 0.55 : 1} style={{ transition: "stroke .5s" }} />
             <g transform="translate(18 11) scale(0.5)">
               <path d="M5 9 L24 40 L43 9 H33 L24 25 L15 9 Z" fill="#c6e8f4" />
               <path d="M15 9 L24 25 L33 9 L24 15 Z" fill="#6193aa" />
             </g>
             <text x={52} y={29} fontSize={15} fontWeight={600} fill="var(--fg)">veyl</text>
-            <text x={94} y={29} fontSize={12} fill="var(--fg-3)">beside Vercel</text>
+            <text x={94} y={29} fontSize={12} fill="var(--fg-3)">not a proxy</text>
           </g>
 
           {/* logs up */}
           <line x1={GATE - 18} x2={GATE - 18} y1={126} y2={74} stroke="var(--steel)" strokeDasharray="2 4" opacity={phase >= 1 ? 0.9 : 0.25} />
-          <text x={GATE - 28} y={104} textAnchor="end" fontSize={12} fill={phase === 1 ? "var(--fg)" : "var(--fg-3)"}>reads logs</text>
+          <text x={GATE - 28} y={104} textAnchor="end" fontSize={12} fill={phase === 1 ? "var(--fg)" : "var(--fg-3)"}>watches</text>
           {phase >= 1 && [0, 1, 2].map((k) => (
             <motion.circle key={`log-${k}`} cx={GATE - 18} r={2.6} fill="var(--ice)" initial={{ cy: 124, opacity: 0 }} animate={{ cy: [124, 76], opacity: [0, 1, 0] }} transition={{ duration: 1.1, delay: k * 0.37, repeat: Infinity, ease: "easeOut" }} />
           ))}
 
-          {/* rule down */}
+          {/* Veyl tells Vercel to block */}
           <line x1={GATE + 18} x2={GATE + 18} y1={74} y2={126} stroke={HIGH} strokeWidth={1.6} opacity={blocked ? 1 : 0.15} style={{ transition: "opacity .5s" }} />
-          <text x={GATE + 28} y={104} fontSize={12} fontWeight={blocked ? 600 : 400} fill={blocked ? HIGH : "var(--fg-3)"}>adds a block rule</text>
+          <text x={GATE + 28} y={104} fontSize={12} fontWeight={blocked ? 600 : 400} fill={blocked ? HIGH : "var(--fg-3)"}>blocks it</text>
           {blocked && <motion.circle cx={GATE + 18} r={3.2} fill={HIGH} initial={{ cy: 76 }} animate={{ cy: [76, 124] }} transition={{ duration: 0.8, repeat: Infinity, ease: "easeIn" }} />}
 
           {/* the detection */}
           {spotted && (
             <motion.g initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.5 }}>
               <path d={`M${GATE + 95} 49 H${GATE + 130}`} stroke={HIGH} strokeDasharray="2 3" />
-              <rect x={GATE + 130} y={12} width={300} height={74} rx={14} fill="var(--glass-2)" stroke={HIGH} strokeOpacity={0.5} />
-              <circle cx={GATE + 148} cy={34} r={4} fill={HIGH} />
-              <text x={GATE + 160} y={38} fontSize={13} fontWeight={600} fill={HIGH}>Attacker detected · high confidence</text>
-              <text x={GATE + 146} y={62} fontSize={11.5} fill="var(--fg-2)">secrets → source code → backups</text>
-              <text x={GATE + 146} y={77} fontSize={11.5} fill="var(--fg-3)">same visitor, new tactic after each miss</text>
+              <rect x={GATE + 130} y={20} width={230} height={58} rx={14} fill="var(--glass-2)" stroke={HIGH} strokeOpacity={0.5} />
+              <circle cx={GATE + 148} cy={42} r={4} fill={HIGH} />
+              <text x={GATE + 160} y={46} fontSize={14} fontWeight={600} fill={HIGH}>Attacker spotted</text>
+              <text x={GATE + 146} y={66} fontSize={11.5} fill="var(--fg-3)">hunting for your passwords</text>
             </motion.g>
           )}
         </svg>

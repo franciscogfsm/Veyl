@@ -90,30 +90,28 @@ const TRAIL = [
 
 export function TrapCard({ path, installed, projectId }: { path: string; installed: boolean; projectId: string }) {
   const toast = useToast();
-  const [site, setSite] = useState("");
-  const [found, setFound] = useState<{ armed: boolean; kit: boolean }>();
-  const [busy, setBusy] = useState(false);
   const saved = `veyl-decoy-site:${projectId}`;
-  const check = async (domain: string, quiet = false) => {
+  // Only mounts on the client after the console loads, so reading storage here cannot mismatch hydration.
+  const [site, setSite] = useState(() => { try { return localStorage.getItem(saved) ?? ""; } catch { return ""; } });
+  const [found, setFound] = useState<{ armed: boolean; kit: boolean }>();
+  const [busy, setBusy] = useState(!!site);
+  const lookup = (domain: string) => api<{ armed: boolean; kit: boolean }>(`/api/v1/projects/${projectId}/trap/check`, { method: "POST", body: JSON.stringify({ site: domain }) });
+  const check = async (domain: string) => {
     setBusy(true);
     try {
-      setFound(await api<{ armed: boolean; kit: boolean }>(`/api/v1/projects/${projectId}/trap/check`, { method: "POST", body: JSON.stringify({ site: domain }) }));
+      setFound(await lookup(domain));
       try { localStorage.setItem(saved, domain); } catch {}
     } catch (e) {
-      if (!quiet) toast({ title: "Could not check robots.txt", body: e instanceof Error ? e.message : String(e), tone: "warning" });
+      toast({ title: "Could not check robots.txt", body: e instanceof Error ? e.message : String(e), tone: "warning" });
     } finally {
       setBusy(false);
     }
   };
   // Re-check the last domain on every visit, so the card shows on its own whether the decoys are live.
   useEffect(() => {
-    let last = "";
-    try { last = localStorage.getItem(saved) ?? ""; } catch {}
-    setSite(last);
-    setFound(undefined);
-    if (last) void check(last, true);
+    if (site) lookup(site).then(setFound, () => {}).finally(() => setBusy(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saved]);
+  }, []);
   const armed = found?.armed;
   const status = !found ? (busy ? <Badge tone="muted">checking your site…</Badge> : <Badge tone="outline">optional · one command</Badge>)
     : found.kit ? <Badge tone="veyl" dot>{installed ? "live" : "on your site · rule missing"}</Badge>

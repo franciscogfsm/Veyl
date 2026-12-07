@@ -37,6 +37,7 @@
   <img src="docs/screenshots/landing.png" width="900" alt="Veyl landing page" />
 
   <p>
+    <a href="#why-this-is-a-big-deal">Why it's a big deal</a> ·
     <a href="#veyl-in-30-seconds">In 30 seconds</a> ·
     <a href="#ask-it-anything-optional-ai">AI</a> ·
     <a href="#head-to-head">Head to head</a> ·
@@ -53,6 +54,24 @@
 </div>
 
 <br/>
+
+## Why this is a big deal
+
+Every other detector makes you choose: **catch attackers** or **leave real visitors alone**. Veyl does both.
+
+| | Catches attackers | Leaves normal visitors alone | Stays out of your traffic |
+|---|:---:|:---:|:---:|
+| **Veyl** | ✅ **93%** | ✅ **0 flagged** | ✅ reads logs only |
+| OWASP CRS (the rules behind most WAFs) | ⚠️ 84% | ❌ 910 flagged (32%) | ❌ proxy in front of your site |
+| CrowdSec | ❌ 27% | ✅ 0 flagged | ✅ |
+| Fail2ban | ❌ 4% | ✅ 0 flagged | ✅ |
+
+- **More attackers than the industry-standard WAF**, with **zero** normal visitors treated as attackers.
+- **Nothing in front of your site.** Veyl only reads your Vercel logs and switches on Vercel's own firewall rules. If Veyl goes down, your site doesn't notice.
+- **It sees the whole attack, not one request.** It follows an AI agent as it probes, gets blocked and changes tactics, and it shows you the proof in plain words.
+- **It runs on a 1 GB VM**, with the engine capped at 256 MB of RAM. The only things it needs from Vercel are a Log Drain and the firewall API.
+
+Same 167,662 modeled requests for every tool, using each tool's real rule files. [Full results ↓](#head-to-head)
 
 ## Veyl in 30 seconds
 

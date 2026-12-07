@@ -1,7 +1,7 @@
 "use client";
 
 import { Github } from "@/components/brand/github";
-import { ArrowRight, Check, ChevronDown, Sparkles } from "@/components/brand/icons";
+import { ArrowRight, ChevronDown, Sparkles } from "@/components/brand/icons";
 import { AnimatePresence, motion, useInView } from "motion/react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -145,33 +145,6 @@ export function Proof() {
         ))}
       </div>
       <p className="mt-5 text-[12.5px] text-fg-3">Synthetic traffic, reproducible from the repo. <a className="underline underline-offset-4 hover:text-fg-2" href={`${GITHUB}/tree/main/engine/tools/compare`}>Run it yourself</a></p>
-    </Section>
-  );
-}
-
-/* ---------------- Pricing ---------------- */
-
-export function Pricing() {
-  const tiers = [
-    { name: "Open source", price: "Free", sub: "Self-host forever", items: ["Full engine and dashboard", "Docker Compose on any Linux VM", "Runs on a 1 GB VM", "Apache-2.0"], cta: ["View on GitHub", GITHUB] },
-    { name: "Hosted Shadow", price: "Free", sub: "Evaluate without risk", items: ["1 Vercel project", "Read-only + log-only sensors", "Protection Delta & Attack Replay", "7-day retention"], cta: ["Connect Vercel", "/login?next=/app/connect"], primary: true },
-    { name: "Pro", price: "Early access", sub: "When the delta is proven", items: ["Approval & Enforce modes", "Native guards", "Multiple projects & teammates", "90-day retention"], cta: ["Join early access", `${GITHUB}/discussions`] },
-  ];
-  return (
-    <Section id="pricing" eyebrow="Pricing" title="Free until it proves itself." lead="Veyl never enables priced Vercel features and never causes a provider charge. The commercial argument is the measurable delta, and you see it before you pay anything.">
-      <div className="stagger grid gap-4 md:grid-cols-3">
-        {tiers.map((t) => (
-          <div key={t.name} className={cx("lift", t.primary && "spin-ring")}>
-          <Glass className="flex h-full flex-col p-6">
-            <p className="text-[14px] font-medium">{t.name}</p>
-            <p className="mt-2 text-[30px] font-semibold tracking-[-0.04em]">{t.price}</p>
-            <p className="text-[12.5px] text-fg-3">{t.sub}</p>
-            <ul className="mt-5 flex-1 space-y-2 text-[13px] text-fg-2">{t.items.map((i) => <li key={i} className="flex gap-2"><Check className="mt-0.5 size-3.5 shrink-0 text-fg-3" />{i}</li>)}</ul>
-            <ButtonLink href={t.cta[1]} variant={t.primary ? "primary" : "secondary"} className="mt-6">{t.cta[0]}</ButtonLink>
-          </Glass>
-          </div>
-        ))}
-      </div>
     </Section>
   );
 }

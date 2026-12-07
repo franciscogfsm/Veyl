@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { DESCRIPTION, FAQS, GITHUB, OPEN_GRAPH, SITE_NAME, SITE_URL, jsonLd } from "@/lib/site";
 import { Hero, Nav, Reveals } from "@/components/landing/hero";
-import { FAQ, Footer, Honeypots, OffPath, Pricing, ProductPreview, Proof } from "@/components/landing/sections";
+import { FAQ, Footer, Honeypots, OffPath, ProductPreview, Proof } from "@/components/landing/sections";
 
 export const metadata: Metadata = { alternates: { canonical: "/" }, openGraph: { ...OPEN_GRAPH, url: "/" } };
 
@@ -50,7 +50,6 @@ export default function Home() {
         <Honeypots />
         <Proof />
         <ProductPreview />
-        <Pricing />
         <FAQ />
       </main>
       <Footer />

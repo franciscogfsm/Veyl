@@ -16,7 +16,7 @@ export function Decoys() {
     <>
       <PageHeader title="Decoys" description="A fake internal API that only attack bots and AI agents go looking for. Anyone who touches it is caught." />
       {c.trap && canWrite ? (
-        <TrapCard path={c.trap} installed={installed} projectId={c.project!.id} />
+        <TrapCard key={c.project!.id} path={c.trap} installed={installed} projectId={c.project!.id} />
       ) : (
         <Glass className="p-5 text-[13px] text-fg-3">
           {canWrite ? "Your Vercel firewall has no room for the decoy rule. Free one custom rule, then come back." : "Decoys need write access to your Vercel firewall. Reconnect with write access to set them up."}
