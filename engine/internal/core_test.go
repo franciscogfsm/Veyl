@@ -18,7 +18,8 @@ import (
 
 func TestSensorCompile(t *testing.T) {
 	p := sensor.Compile(40, 2, true, nil)
-	if len(p.Rules) != len(sensor.Families) || len(p.Merged) != 0 {
+	if len(p.Rules) != len(sensor.Families)-2 || len(p.Merged) != 0 || slices.Contains(p.Separate, "not_found") { // 404 and 401/403 are drain-only
+
 		t.Fatalf("pro plan should fit every family separately: %+v", p)
 	}
 	// Generic -> specific ordering: secrets must be last (last matched log rule is reported).

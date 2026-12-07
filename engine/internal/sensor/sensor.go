@@ -59,6 +59,15 @@ const HeaderPayloadPattern = "['\"<>$(){}`|\\\\]|\\.\\./"
 // Vercel operators are case-insensitive, so "None" and "NONE" match too.
 const AlgNonePattern = `eyJhbGciOiJub25l|eyJ0eXAiOiJKV1QiLCJhbGciOiJub25l`
 
+// headerExists names the header in key; Vercel rejects an "ex" header condition without one.
+func headerExists(keys ...string) []vercel.ConditionGroup {
+	gs := make([]vercel.ConditionGroup, 0, len(keys))
+	for _, k := range keys {
+		gs = append(gs, vercel.ConditionGroup{Conditions: []vercel.Condition{{Type: "header", Key: k, Op: "ex"}}})
+	}
+	return gs
+}
+
 func headerRe(pattern string, keys ...string) []vercel.ConditionGroup {
 	gs := make([]vercel.ConditionGroup, 0, len(keys))
 	for _, k := range keys {
@@ -87,12 +96,12 @@ func join(gs ...[]vercel.ConditionGroup) []vercel.ConditionGroup {
 // rule for a request, so the most specific (highest-signal) family must run last.
 var Families = []Family{
 	{
-		ID: "not_found", Title: "Enumeration (404 responses)", Weight: 6, Value: 3, Experimental: true,
+		ID: "not_found", Title: "Enumeration (404 responses)", Weight: 6, Value: 3, DrainOnly: true, // Vercel refuses response_code in rules: the WAF runs before the response
 		Description: "Requests answered with 404. Wide 404 bursts from one source indicate path enumeration.",
 		Groups:      []vercel.ConditionGroup{{Conditions: []vercel.Condition{{Type: "response_code", Op: "eq", Value: "404"}}}},
 	},
 	{
-		ID: "auth_failure", Title: "Authorization failures (401/403)", Weight: 8, Value: 4, Experimental: true,
+		ID: "auth_failure", Title: "Authorization failures (401/403)", Weight: 8, Value: 4, DrainOnly: true,
 		Description: "Requests answered with 401 or 403. Repeated failures indicate credential or access probing.",
 		Groups:      []vercel.ConditionGroup{{Conditions: []vercel.Condition{{Type: "response_code", Op: "inc", Value: []string{"401", "403"}}}}},
 	},
@@ -131,7 +140,7 @@ var Families = []Family{
 		// All operators are case-insensitive, so one spelling per marker.
 		// Two-level or raw "/../" (browsers normalise dot segments) and closed script tags: a search for
 		// "../docs" or "<script> tag" is text, not an attack.
-		Groups: anyOf("raw_path", "sub", "/../", "..%2f..%2f","%2e%2e", "/etc/passwd", "${jndi", "%24%7bjndi", "</script", "%3c/script", "%3c%2fscript", "union%20select"),
+		Groups: anyOf("raw_path", "sub", "/../", "..%2f..%2f", "%2e%2e", "/etc/passwd", "${jndi", "%24%7bjndi", "</script", "%3c/script", "%3c%2fscript", "union%20select"),
 	},
 	{
 		// AI pentest agents (ARTEX tuned, Strix, XBOW) test vulnerabilities on real endpoints through
@@ -149,7 +158,7 @@ var Families = []Family{
 		ID: "framework_probe", Title: "Framework internals & header attacks", Weight: 24, Value: 9, Experimental: true, Promotable: true,
 		Description: "Internal Next.js headers from outside (middleware bypass, cache poisoning), path-override headers, injection payloads in headers and unsigned JWTs.",
 		Groups: join(
-			anyOf("header", "ex", "x-middleware-subrequest", "x-now-route-matches", "x-original-url", "x-rewrite-url"),
+			headerExists("x-middleware-subrequest", "x-now-route-matches", "x-original-url", "x-rewrite-url"),
 			headerRe(HeaderPayloadPattern, "accept-language", "x-forwarded-host"),
 			headerRe(AlgNonePattern, "authorization", "cookie"),
 		),
@@ -335,16 +344,13 @@ func Compile(limit, usedByOther int, reserveEnforce bool, enabled []string) Plan
 }
 
 func selectFamilies(enabled []string) []Family {
-	if len(enabled) == 0 {
-		return Families
-	}
 	want := map[string]bool{}
 	for _, id := range enabled {
 		want[id] = true
 	}
 	var out []Family
 	for _, f := range Families {
-		if want[f.ID] {
+		if !f.DrainOnly && (len(enabled) == 0 || want[f.ID]) {
 			out = append(out, f)
 		}
 	}

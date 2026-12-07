@@ -276,6 +276,8 @@ func (s *Server) evaluate(p *Project, a Actor, e Emit, perMinute int, t time.Tim
 	if fam != "" {
 		if r := p.sensorFor(fam); r != nil {
 			s.record(p, r.ID, r.Name, "log", "customer-action", a.IP, t, n)
+		} else if f, ok := sensor.Get(fam); ok && f.DrainOnly { // Veyl matches these itself on drain requests; no rule exists
+			s.record(p, "drain_"+fam, sensor.Prefix+fam, "log", "customer-action", a.IP, t, n)
 		}
 	}
 }

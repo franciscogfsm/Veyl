@@ -559,6 +559,13 @@ func (e *Engine) refreshConfig(ctx context.Context, r *runtime) error {
 	}
 	r.health.SensorRules, r.health.RulesUsed, r.health.FirewallEnabled = sensors, len(cfg.Rules), cfg.FirewallEnabled
 	cov := model.Coverage{SensorsInstalled: len(sensors) > 0, Families: sensors}
+	if len(sensors) > 0 { // 404 and 401/403 have no rule (Vercel refuses response_code); Veyl matches them on drain requests
+		for _, f := range sensor.Families {
+			if f.DrainOnly {
+				cov.Families = append(cov.Families[:len(cov.Families):len(cov.Families)], f.ID) // never write into health.SensorRules
+			}
+		}
+	}
 	if len(sensors) == 0 {
 		cov.Missing = []string{"path-level probe families (install sensor rules)"}
 		cov.Note = "Read-only mode: only existing rules and Vercel system events are visible."

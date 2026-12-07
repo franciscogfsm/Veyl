@@ -418,7 +418,7 @@ func TestSensorsSkipPlanGatedRules(t *testing.T) {
 	fw.refuse = func(r vercel.Rule) bool {
 		for _, g := range r.ConditionGroup {
 			for _, c := range g.Conditions {
-				if c.Type == "response_code" {
+				if c.Type == "header" {
 					return true
 				}
 			}

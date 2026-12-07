@@ -211,8 +211,9 @@ export function Policies() {
       <Glass className="divide-y divide-line">
         <SetupRow ok={allSensors} title="Sensors" body={allSensors ? `All ${sensors} installed in your Vercel firewall. They only log, never block.` : canWrite ? `${sensors} of ${c.sensorRules.length} installed.` : "Not installed. Connect with write access to add them."} action={canWrite && !allSensors && <Button size="sm" variant="primary" onClick={() => c.actions.installSensors()}>Install</Button>} />
         <SetupRow ok={drain} title="Log Drain" body={drain ? "Streaming every request to Veyl in real time." : "Off. Without it Veyl misses most of what the sensors catch. Turn it on from the Overview."} />
-        <SetupRow ok={!!h?.sensorRules?.includes("trap")} optional title="Decoys" body="Optional: one command adds a fake internal API that only attack bots and AI agents go looking for. Open Advanced below to set it up." />
+        <SetupRow ok={!!h?.sensorRules?.includes("trap")} optional title="Decoys" body="Optional: one command adds a fake internal API that only attack bots and AI agents go looking for. Set it up just below." />
       </Glass>
+      {c.trap && canWrite && <div className="mt-4"><TrapCard path={c.trap} installed={!!h?.sensorRules?.includes("trap")} projectId={c.project!.id} /></div>}
       <details className="mt-4 rounded-2xl ring-1 ring-line">
         <summary className="cursor-pointer px-4 py-3 text-[13px] text-fg-3 hover:text-fg">Advanced: the rules in your Vercel firewall</summary>
         <div className="p-4 pt-0">
@@ -227,7 +228,6 @@ export function Policies() {
         <div className="mt-2 flex gap-4 text-[11.5px] text-fg-3"><span>■ <span className="text-fg-2">{customer}</span> your rules</span><span className="text-veyl">■ <span className="text-fg-2">{sensors}</span> Veyl sensors</span>{h?.enforceRule && <span className="text-ember">■ <span className="text-fg-2">1</span> veyl:enforce</span>}</div>
       </Glass>
 
-      {c.trap && canWrite && <div className="mt-4"><TrapCard path={c.trap} installed={!!h?.sensorRules?.includes("trap")} projectId={c.project!.id} /></div>}
       <div className="mt-4 grid gap-4 xl:grid-cols-[1.2fr_1fr]">
         <Panel title="Sensor rules" sub="Action: log. Rule execution continues and requests are never changed." action={canWrite && <Button size="sm" onClick={() => c.actions.installSensors()}>Reconcile</Button>}>
           <ul className="divide-y divide-line">
