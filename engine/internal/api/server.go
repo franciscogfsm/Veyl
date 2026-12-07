@@ -839,6 +839,26 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request, p princip
 			return
 		}
 	}
+	// Connecting a Vercel project this tenant already has refreshes its credentials instead of adding a
+	// copy: settings and history stay, and it restarts in Shadow Mode until write access is granted again.
+	for _, ex := range s.tenantProjects(p, "") {
+		if ex.ProviderProjectID != body.ProviderProjectID {
+			continue
+		}
+		ex.ReadConnectionID, ex.WriteConnectionID, ex.Plan, ex.Mode = rc.ID, body.WriteConnectionID, body.Plan, model.ModeShadow
+		if body.Name != "" {
+			ex.Name = truncate(body.Name, 80)
+		}
+		if err := s.Store.PutProject(ex); err != nil {
+			writeErr(w, 500, "storage error")
+			return
+		}
+		s.Eng.RemoveProject(ex.ID)
+		s.Eng.AddProject(ex, read, write)
+		s.auditLog(p, ex.ID, "project.reconnected", map[string]string{"provider_project": ex.ProviderProjectID, "write": fmt.Sprint(write != nil), "mode": "shadow"})
+		writeJSON(w, 200, ex)
+		return
+	}
 	rec := store.Project{ID: newID("prj_"), TenantID: p.tenant, ReadConnectionID: rc.ID, WriteConnectionID: body.WriteConnectionID,
 		ProviderProjectID: body.ProviderProjectID, Name: truncate(body.Name, 80), Plan: body.Plan, Mode: model.ModeShadow, CreatedAt: time.Now().UTC()}
 	if err := s.Store.PutProject(rec); err != nil {
@@ -907,8 +927,14 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request, p princip
 	if !ok {
 		return
 	}
+	// Another entry for the same Vercel project (a duplicate from before reconnects were merged) still
+	// relies on those rules, so they stay until the last entry goes.
+	shared := false
+	for _, ex := range s.tenantProjects(p, "") {
+		shared = shared || ex.ID != rec.ID && ex.ProviderProjectID == rec.ProviderProjectID
+	}
 	var removed []string
-	if r.URL.Query().Get("uninstall") == "true" && rec.WriteConnectionID != "" {
+	if r.URL.Query().Get("uninstall") == "true" && rec.WriteConnectionID != "" && !shared {
 		var err error
 		if removed, err = s.Eng.Mit.Uninstall(r.Context(), rec.ID, p.user); err != nil {
 			writeErr(w, 502, "could not remove Veyl rules: "+safeErr(err)+". Project kept connected.")

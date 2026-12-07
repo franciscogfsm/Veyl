@@ -7,11 +7,13 @@ import { Loading, PageHeader } from "@/components/console/common";
 import { ConfirmButton } from "@/components/console/screens/respond";
 import { setTheme, type ThemeMode } from "@/components/console/shell";
 import { Badge, Button, ButtonLink, Empty, Glass, Panel, Segmented, Stat, cx } from "@/components/ui/primitives";
+import { useToast } from "@/components/ui/toast";
 import { api, useConsole } from "@/lib/console";
 import { ago, dateTime, dur, fam, localTimes, n, setLocalTimes } from "@/lib/format";
 
 export function Projects() {
   const c = useConsole();
+  const toast = useToast();
   if (!c.ready) return <Loading />;
   return (
     <>
@@ -33,6 +35,20 @@ export function Projects() {
                 <span className="text-fg-3">Access</span><span className="text-right">{p.write_connection_id ? "read + write" : "read-only"}</span>
                 <span className="text-fg-3">Last telemetry</span><span className="text-right">{p.health ? ago(p.health.lastSuccess, c.now) : "—"}</span>
               </div>
+              {c.kind === "live" && (
+                <div className="mt-4 flex justify-end border-t border-line pt-3">
+                  <ConfirmButton label="Remove" confirmLabel="Remove project and its Veyl rules" onConfirm={async () => {
+                    try {
+                      const r = await api<{ removedRules?: string[] }>(`/api/v1/projects/${p.id}?uninstall=true`, { method: "DELETE" });
+                      const n = r.removedRules?.length ?? 0;
+                      toast({ title: "Project removed", body: n ? `${n} Veyl rules were removed from its Vercel firewall. Your site is unaffected.` : "No Vercel rules were touched: another entry for the same project still uses them, or Veyl had no write access.", tone: "success" });
+                    } catch (e) {
+                      toast({ title: "Could not remove project", body: e instanceof Error ? e.message : String(e), tone: "danger" });
+                    }
+                    await c.actions.refresh();
+                  }} />
+                </div>
+              )}
             </Glass>
           ))}
         </div>

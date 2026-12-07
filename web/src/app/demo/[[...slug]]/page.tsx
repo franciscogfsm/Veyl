@@ -5,15 +5,11 @@ import { Screen } from "@/components/console/screen";
 // The console renders client-side after mount (see ConsoleProvider), so this segment opts out of instant-navigation validation.
 export const instant = false;
 
-async function Resolved({ params }: { params: PageProps<"/demo/[[...slug]]">["params"] }) {
-  const { slug } = await params;
-  return <Screen slug={slug ?? []} />;
-}
-
-export default function DemoPage({ params }: PageProps<"/demo/[[...slug]]">) {
+// Screen picks the view from the URL in the browser, so switching pages never waits on (or reuses) a server render.
+export default function DemoPage() {
   return (
     <Suspense fallback={<Loading />}>
-      <Resolved params={params} />
+      <Screen />
     </Suspense>
   );
 }

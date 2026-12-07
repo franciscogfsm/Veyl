@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import { Loading } from "@/components/console/common";
 import { Connect } from "@/components/console/screens/connect";
@@ -11,10 +12,13 @@ import { Overview } from "@/components/console/screens/overview";
 import { Replay } from "@/components/console/screens/replay";
 import { Mitigations, Policies } from "@/components/console/screens/respond";
 import { Shadow } from "@/components/console/screens/shadow";
+import { useConsole } from "@/lib/console";
 
-/** Client-side screen router for the catch-all console routes. */
-export function Screen({ slug }: { slug: string[] }) {
-  const [a, b] = slug;
+/** Client-side screen router for the catch-all console routes: /app/incidents/x -> ["incidents", "x"]. */
+export function Screen() {
+  const path = usePathname() ?? "";
+  const { base } = useConsole();
+  const [a, b] = path.slice(base.length).split("/").filter(Boolean);
   switch (a) {
     case undefined: return <Overview />;
     case "delta": return <Delta />;

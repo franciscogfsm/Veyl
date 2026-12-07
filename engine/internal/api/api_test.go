@@ -218,9 +218,10 @@ func TestTokenOnboarding(t *testing.T) {
 	if code != 201 || conn["teamId"] != "team_sim" {
 		t.Fatalf("token connect: %d %v", code, conn)
 	}
+	// setup already connected prj_a for this tenant: connecting it again refreshes that record, no duplicate.
 	code, prj := post(t, hs.URL, "/api/v1/projects", a, map[string]string{"connectionId": conn["id"].(string), "providerProjectId": "prj_a", "name": "a"})
-	if code != 201 {
-		t.Fatalf("create project: %d %v", code, prj)
+	if code != 200 || prj["id"] != "prj_a" || prj["read_connection_id"] != conn["id"] {
+		t.Fatalf("reconnect project: %d %v", code, prj)
 	}
 	id := prj["id"].(string)
 	if code, out := send(t, "PUT", hs.URL, "/api/v1/projects/"+id+"/write", e.b, map[string]string{"connectionId": conn["id"].(string)}); code != 404 {
