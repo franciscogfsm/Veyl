@@ -244,6 +244,7 @@ export interface SensorRuleView {
 export interface GuardEvidence {
   family: string;
   title: string;
+  description?: string;
   sources: number;
   corroborated: number;
   legitimate: number;

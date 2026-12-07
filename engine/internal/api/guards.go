@@ -12,6 +12,7 @@ import (
 type GuardEvidence struct {
 	Family       string `json:"family"`
 	Title        string `json:"title"`
+	Description  string `json:"description"`  // what the guard denies, shown before promoting
 	Sources      int    `json:"sources"`      // sources that matched the log-only sensor
 	Corroborated int    `json:"corroborated"` // of those, with medium+ confidence from other evidence too
 	Legitimate   int    `json:"legitimate"`   // labelled legitimate by a reviewer
@@ -37,7 +38,7 @@ func (s *Server) guards(w http.ResponseWriter, r *http.Request, p principal) {
 		if !f.Promotable {
 			continue
 		}
-		ev := GuardEvidence{Family: f.ID, Title: f.Title, Active: active[f.ID]}
+		ev := GuardEvidence{Family: f.ID, Title: f.Title, Description: f.Description, Active: active[f.ID]}
 		for _, i := range incs {
 			if i.Families[f.ID] == 0 {
 				continue
@@ -55,6 +56,10 @@ func (s *Server) guards(w http.ResponseWriter, r *http.Request, p principal) {
 			ev.Reason = "Guard active. Vercel enforces it natively; blocks expire without Veyl."
 		case ev.Legitimate > 0:
 			ev.Reason = "A reviewer labelled at least one matching source legitimate. Not recommended."
+		case !f.Lookalike:
+			// Browsers and real visitors never send these; the benchmark promotes them at start with 0 benign flagged.
+			ev.Recommend = true
+			ev.Reason = "Safe to enable now: no browser or real visitor ever sends these requests, so no evidence is needed. It denies the request only."
 		case ev.Sources < 3:
 			ev.Reason = "Not enough Shadow Mode evidence yet (fewer than 3 matching sources)."
 		case float64(ev.Corroborated)/float64(ev.Sources) < 0.6:

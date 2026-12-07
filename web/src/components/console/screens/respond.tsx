@@ -268,6 +268,7 @@ export function Policies() {
                   <span className="text-[13px] font-medium">{g.title}</span>
                   {g.active ? <Badge tone="high" dot>active · {g.active}</Badge> : g.recommend ? <Badge tone="veyl">ready</Badge> : <Badge tone="muted">not ready</Badge>}
                 </div>
+                {g.description && <p className="mt-1 text-[12.5px] leading-relaxed text-fg-2"><span className="font-medium text-fg">Blocks: </span>{g.description}</p>}
                 <p className="mt-1 text-[12px] text-fg-3">{g.sources} matching sources · {g.corroborated} corroborated · {g.legitimate} labelled legitimate</p>
                 <p className="mt-1 text-[12px] leading-relaxed text-fg-2">{g.reason}</p>
                 <div className="mt-2.5">
