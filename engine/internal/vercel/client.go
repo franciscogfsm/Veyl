@@ -307,6 +307,9 @@ func (c *Client) GetConfig(ctx context.Context, projectID string) (*Config, erro
 	q.Set("projectId", projectID)
 	var cfg Config
 	if err := c.do(ctx, http.MethodGet, "/v1/security/firewall/config/active", q, nil, &cfg); err != nil {
+		if IsStatus(err, 404) { // a project whose firewall was never configured has no active config yet
+			return &Config{}, nil
+		}
 		return nil, err
 	}
 	return &cfg, nil
