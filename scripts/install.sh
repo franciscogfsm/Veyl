@@ -77,10 +77,21 @@ main() {
 		echo "Wrote .env with a new encryption key."
 	fi
 
-	# One image at a time keeps the build inside 1 GB of RAM plus swap. The first build takes a few minutes.
-	echo "Building Veyl (a few minutes on a small VM)..."
-	$docker compose build engine
-	$docker compose build web
+	# Rebuild only what changed since the last successful build; the first install builds both.
+	# One image at a time keeps the build inside 1 GB of RAM plus swap.
+	head=$(git rev-parse HEAD 2>/dev/null || echo none)
+	for svc in engine web; do
+		stamp=.git/veyl-built-$svc
+		last=$(cat "$stamp" 2>/dev/null || true)
+		if [ -z "$last" ] || [ "${last#* }" != "$domain" ] || [ -z "$($docker compose images -q "$svc" 2>/dev/null)" ] ||
+			! git diff --quiet "${last%% *}" -- "$svc" 2>/dev/null; then
+			echo "Building $svc (the first build takes a few minutes on a small VM)..."
+			$docker compose build "$svc"
+			[ ! -d .git ] || echo "$head $domain" >"$stamp"
+		else
+			echo "$svc: no changes, skipping build."
+		fi
+	done
 	$docker compose up -d
 
 	printf 'Waiting for https://%s ' "$domain"
