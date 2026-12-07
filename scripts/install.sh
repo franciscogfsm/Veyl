@@ -20,6 +20,7 @@ main() {
 	if [ -f "$here/docker-compose.yml" ] && [ -f "$here/scripts/install.sh" ]; then
 		cd "$here"
 		[ ! -d .git ] || git pull --ff-only || echo "Could not update this checkout (local changes?). Installing it as is."
+	else
 		dir=${VEYL_DIR:-$HOME/veyl}
 		command -v git >/dev/null 2>&1 || { echo "Installing git..."; $sudo apt-get update -qq && $sudo apt-get install -y -qq git; }
 		if [ -d "$dir/.git" ]; then
