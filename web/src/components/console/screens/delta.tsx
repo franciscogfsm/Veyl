@@ -25,7 +25,7 @@ export function Delta() {
     <>
       <PageHeader
         title="Protection Delta"
-        description="What did Veyl detect that your existing firewall missed? Every number here is attributed to whoever actually acted. Requests Vercel already stopped are never counted as Veyl's."
+        description="What Veyl caught that your firewall missed. Anything Vercel already stopped is never counted as Veyl's."
       />
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
         <Glass className="col-span-2 p-4 sm:p-5 lg:col-span-1">
@@ -43,34 +43,33 @@ export function Delta() {
           <p className="mt-1 text-[12px] text-fg-3">{d.precision === null ? <Badge tone="muted">needs ≥ 20 labels</Badge> : `n = ${d.precisionSample}`}</p>
         </Glass>
       </div>
-      <Panel className="mt-4" title="Where suspicious sources ended up" sub={`≥ ${n(d.shadowAllowedAfter)} matched requests were allowed after Veyl would have blocked`}>
-        <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={220} />
-      </Panel>
-      <div className="mt-4 grid gap-4 xl:grid-cols-[1.4fr_1fr]">
-        <Panel title="Request attribution" sub="Requests that matched a firewall policy or a Veyl sensor">
+      <div className="mt-4 grid gap-4 xl:grid-cols-12">
+        <Panel className="xl:col-span-7" title="Where suspicious sources ended up" sub={`≥ ${n(d.shadowAllowedAfter)} matched requests were allowed after Veyl would have blocked`}>
+          <DeltaFlow total={total} totalLabel="Suspicious sources" flows={flows} height={200} />
+        </Panel>
+        <Panel className="xl:col-span-5" title="Request attribution" sub="Requests that matched a firewall policy or a Veyl sensor">
           <table className="w-full text-[13px]">
             <tbody className="divide-y divide-line">
               {rows.map(([k, v, why]) => (
-                <tr key={k}>
-                  <td className="py-3 pr-4">
+                <tr key={k} title={why}>
+                  <td className="py-2 pr-4">
                     <p className="text-fg">{k}</p>
-                    <p className="mt-0.5 text-[12px] text-fg-3">{why}</p>
+                    <p className="truncate text-[11.5px] text-fg-3">{why}</p>
                   </td>
-                  <td className="tabular py-3 text-right text-[15px] font-medium"><Num value={v} /></td>
+                  <td className="tabular py-2 text-right text-[14px] font-medium"><Num value={v} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </Panel>
-        <Panel title="How to read this" sub="Conservative by construction">
-          <ul className="space-y-3 text-[13px] leading-relaxed text-fg-2">
-            {d.notes.map((note) => (
-              <li key={note} className="flex gap-2.5"><Info className="mt-0.5 size-3.5 shrink-0 text-fg-3" />{note}</li>
-            ))}
-            <li className="flex gap-2.5"><Info className="mt-0.5 size-3.5 shrink-0 text-fg-3" />A single deny does not mean later requests were blocked. Only observed outcomes are counted.</li>
-          </ul>
-        </Panel>
       </div>
+      <Glass className="mt-4 px-4 py-3 sm:px-5">
+        <ul className="grid gap-x-6 gap-y-1.5 text-[12px] leading-relaxed text-fg-3 lg:grid-cols-2">
+          {[...d.notes, "A single deny does not mean later requests were blocked. Only observed outcomes are counted."].map((note) => (
+            <li key={note} className="flex gap-2"><Info className="mt-0.5 size-3.5 shrink-0" />{note}</li>
+          ))}
+        </ul>
+      </Glass>
       {score && (
         <Panel className="mt-4" title="Ground truth for this synthetic scenario" sub="Only available in simulation. Production telemetry has no ground truth, so Veyl never shows recall for real projects.">
           <div className="grid grid-cols-2 gap-6 text-[13px] sm:grid-cols-4">

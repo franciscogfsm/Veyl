@@ -81,25 +81,27 @@ export function Health() {
         <Glass className="p-4 sm:p-5"><Stat label="Provider API calls" value={h.api.calls} hint={`${h.api.throttled} throttled${h.api.remaining >= 0 ? ` · ${h.api.remaining} left in window` : ""}`} /></Glass>
         <Glass className="p-4 sm:p-5"><Stat label="Rows in last poll" value={h.rowsLastPoll} hint="Policy-level aggregates" /></Glass>
       </div>
-      <Panel className="mt-4" title="Checks">
+      <div className="mt-4 grid items-start gap-4 xl:grid-cols-[3fr_2fr]">
+      <Panel title="Checks">
         <ul className="divide-y divide-line">
           {checks.map(([k, ok, d]) => (
-            <li key={k} className="flex items-center gap-3 py-3 text-[13px]">
+            <li key={k} className="flex items-center gap-3 py-2 text-[13px]">
               <span className={cx("grid size-5 place-items-center rounded-full", ok ? "bg-accent-soft text-veyl" : "bg-ember/15 text-ember")}>{ok ? <Check className="size-3" /> : <CircleAlert className="size-3" />}</span>
-              <span className="w-56 shrink-0 font-medium">{k}</span>
-              <span className="text-fg-3">{d}</span>
+              <span className="w-40 shrink-0 font-medium sm:w-52">{k}</span>
+              <span className="min-w-0 text-fg-3">{d}</span>
             </li>
           ))}
         </ul>
       </Panel>
-      <Panel className="mt-4" title="Provider limits Veyl works within" sub="From Vercel's public documentation">
-        <ul className="grid gap-3 text-[12.5px] leading-relaxed text-fg-2 md:grid-cols-2">
+      <Panel title="Provider limits Veyl works within" sub="From Vercel's public documentation">
+        <ul className="grid gap-2.5 text-[12.5px] leading-relaxed text-fg-2">
           <li>The events API returns policy-level aggregates per source IP. It has no paths, user agents, JA4 or per-request timestamps.</li>
           <li>Allowed traffic appears only when some rule matched it. That is why sensors exist.</li>
           <li>Custom rules per project: Hobby 3, Pro 40, Enterprise 250. Plan detection is assumed from your settings.</li>
           <li>Vercel reports only the last matched log rule for a request, so sensors run from generic to specific.</li>
         </ul>
       </Panel>
+      </div>
     </>
   );
 }
@@ -151,7 +153,7 @@ function AllowlistEditor({ initial }: { initial: string }) {
   const entries = text.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
   return (
     <>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} spellCheck={false} aria-label="Allowlist entries" className="w-full rounded-xl bg-transparent p-3 font-mono text-[12.5px] ring-1 ring-line-2 outline-none focus:ring-steel" placeholder={"198.51.100.0/24\n203.0.113.7"} />
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} spellCheck={false} aria-label="Allowlist entries" className="w-full rounded-xl bg-transparent p-3 font-mono text-[12.5px] ring-1 ring-line-2 outline-none focus:ring-steel" placeholder={"Empty. One IP or CIDR per line, e.g.\n203.0.113.7\n198.51.100.0/24"} />
       <div className="mt-3 flex items-center justify-between"><span className="text-[12px] text-fg-3">{entries.length} {entries.length === 1 ? "entry" : "entries"}</span><Button onClick={() => c.actions.setAllowlist(entries)}>Save allowlist</Button></div>
     </>
   );
@@ -164,17 +166,20 @@ export function SettingsScreen() {
   return (
     <>
       <PageHeader title="Settings" description={c.project ? `${c.project.name} · ${c.project.plan} plan` : undefined} />
-      <div className="grid gap-4 xl:grid-cols-2">
-        <Appearance />
+      <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4">
+          <Appearance />
+          <Panel title="Emergency kill switch" sub="Turns off every Veyl block and guard, and returns the project to Shadow Mode.">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-[13px] text-fg-2">{c.killed ? "Engaged. Veyl is not blocking anything." : "Not engaged."}</p>
+              {c.killed ? <Button onClick={() => c.actions.release()}>Release</Button> : <ConfirmButton label="Engage kill switch" confirmLabel="Disable all Veyl blocking now" onConfirm={() => c.actions.kill()} />}
+            </div>
+          </Panel>
+        </div>
         <Panel title="Allowlist" sub="IPs and CIDR ranges for authorized scanners, monitors and partners. Never proposed for mitigation, and excluded from guards.">
           <AllowlistEditor key={initial} initial={initial} />
         </Panel>
-        <Panel title="Emergency kill switch" sub="Disables the veyl:enforce rule (on Hobby: removes Veyl's IP blocks) and every guard, and returns the project to Shadow Mode.">
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-[13px] text-fg-2">{c.killed ? "Engaged. Veyl is not blocking anything." : "Not engaged."}</p>
-            {c.killed ? <Button onClick={() => c.actions.release()}>Release</Button> : <ConfirmButton label="Engage kill switch" confirmLabel="Disable all Veyl blocking now" onConfirm={() => c.actions.kill()} />}
-          </div>
-        </Panel>
+        <div className="grid gap-4 lg:col-span-2 lg:grid-cols-2 xl:col-span-1 xl:grid-cols-1">
         <Panel title="Data minimization & retention" sub="What Veyl stores, and for how long">
           <ul className="space-y-2 text-[12.5px] leading-relaxed text-fg-2">
             <li>Stored: provider aggregates per source (IP, rule, host, counts, window), incidents, decisions and the audit log.</li>
@@ -191,6 +196,7 @@ export function SettingsScreen() {
             <div className="mt-3"><ConfirmButton label="Disconnect project" confirmLabel="Remove Veyl rules and disconnect" onConfirm={async () => { await api(`/api/v1/projects/${c.project!.id}?uninstall=true`, { method: "DELETE" }).catch(() => {}); c.actions.refresh(); }} /></div>
           )}
         </Panel>
+        </div>
       </div>
     </>
   );
@@ -213,7 +219,7 @@ function Appearance() {
           <span className="text-fg-2">Times</span>
           <Segmented layoutId="pref-tz" value={tz} onChange={(v) => { setLocalTimes(v === "local"); setTz(v); void c.actions.refresh(); }} options={[{ value: "utc", label: "UTC" }, { value: "local", label: zone ? `Local (${zone})` : "Local" }]} />
         </div>
-        <p className="text-[12px] text-fg-3">UTC matches Vercel&apos;s firewall logs, which helps when comparing them side by side.</p>
+        <p className="text-[12px] text-fg-3">UTC matches Vercel&apos;s firewall logs.</p>
       </div>
     </Panel>
   );

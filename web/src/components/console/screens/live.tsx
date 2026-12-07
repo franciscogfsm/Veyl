@@ -37,7 +37,7 @@ export function Live() {
           {recent.length === 0 ? (
             <Empty icon={<Radio className="size-5" />} title="Waiting for telemetry" body={drain ? "Nothing matched a firewall rule in the last 30 minutes. Visit /.env on your site to see a row appear." : "Provider aggregates appear about a minute after the requests they describe. That is Vercel's telemetry delay, not Veyl's."} />
           ) : (
-            <ul className="-mx-2 max-h-[560px] overflow-y-auto">
+            <ul className="-mx-2 max-h-[max(320px,calc(100dvh-340px))] overflow-y-auto">
               {recent.map((o) => {
                   const mit = ["denied", "challenged", "rate_limited"].includes(o.outcome);
                   return (
