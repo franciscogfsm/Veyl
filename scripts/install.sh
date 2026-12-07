@@ -102,8 +102,9 @@ Veyl is live:  https://$domain/login
 
   1. Open that link and create your account. It becomes the owner; sign-up closes right after.
   2. Connect a Vercel project. Veyl starts read-only: nothing changes on your firewall until you allow it.
-  3. Back up this line somewhere safe. Without it, stored Vercel credentials cannot be decrypted:
-       $(grep '^VEYL_MASTER_KEYS=' .env)
+  3. Back up your encryption key to a password manager (never paste it in a chat or ticket).
+     Without it, stored Vercel credentials cannot be decrypted. Show it with:
+       grep VEYL_MASTER_KEYS $(pwd)/.env
 
 To update later, run the same command again.
 EOF
