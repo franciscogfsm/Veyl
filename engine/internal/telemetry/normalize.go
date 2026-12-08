@@ -110,7 +110,7 @@ func (n *Normalizer) Normalize(projectID string, rows []vercel.ActionRow, idx Ru
 			name = idx[r.RuleID]
 		}
 		o := model.Observation{
-			ProjectID: projectID, Source: r.PublicIP, Host: r.Host, RuleID: r.RuleID, RuleName: name,
+			ProjectID: projectID, Source: model.SourceKey(r.PublicIP), Host: r.Host, RuleID: r.RuleID, RuleName: name,
 			Outcome: outcome(r.Action), Count: delta, Start: start, End: end, Active: r.IsActive,
 		}
 		classify(&o, r.ActionType)

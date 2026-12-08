@@ -162,6 +162,21 @@ func TestGuardsRefuseAllowlistedAndPrivate(t *testing.T) {
 	}
 }
 
+// An IPv6 source is its /64 (model.SourceKey). It can be blocked as a /64, never wider, and an
+// allowlisted address inside it protects the whole prefix.
+func TestIPv6PrefixSources(t *testing.T) {
+	for src, ok := range map[string]bool{"2a01:4f8:c17:9a3e::/64": true, "2a01:4f8:c17::/48": false, "2001:db8::/32": false, "fe80::/64": false, "203.0.113.0/24": false} {
+		if got := validSource(src) == nil; got != ok {
+			t.Errorf("validSource(%s) = %v, want %v", src, got, ok)
+		}
+	}
+	m, _, _ := setup(t, model.ModeEnforce, true)
+	m.projects["p1"].policy.Allowlist = append(m.projects["p1"].policy.Allowlist, netip.MustParsePrefix("2a01:4f8:c17:9a3e::5/128"))
+	if !m.Allowed("p1", "2a01:4f8:c17:9a3e::/64") || m.Allowed("p1", "2a01:4f8:c17:9a3f::/64") {
+		t.Error("an allowlisted address must protect its /64, and only that one")
+	}
+}
+
 func TestCircuitBreaker(t *testing.T) {
 	m, _, _ := setup(t, model.ModeEnforce, true)
 	m.projects["p1"].policy.MaxPerHour = 3

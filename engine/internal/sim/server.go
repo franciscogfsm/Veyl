@@ -145,13 +145,13 @@ func (p *Project) veylBlocks(ip string) *vercel.Rule {
 			switch v := c.Value.(type) {
 			case []string:
 				for _, x := range v {
-					if x == ip {
+					if ipIn(x, ip) {
 						return r
 					}
 				}
 			case []any:
 				for _, x := range v {
-					if x == ip {
+					if s, _ := x.(string); ipIn(s, ip) {
 						return r
 					}
 				}
@@ -210,7 +210,7 @@ func (s *Server) evaluate(p *Project, a Actor, e Emit, perMinute int, t time.Tim
 		return
 	}
 	for _, b := range p.ips { // IP blocks run before custom rules
-		if b.IP == a.IP && b.Action == "deny" {
+		if ipIn(b.IP, a.IP) && b.Action == "deny" {
 			s.record(p, b.ID, "", "deny", "customer-action", a.IP, t, n)
 			tr.DeniedBy["veyl"] += n
 			if tr.FirstVeylDeny.IsZero() {
@@ -464,6 +464,16 @@ func (s *Server) patch(w http.ResponseWriter, req *http.Request, p *Project) {
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// ipIn: Vercel matches an address or a CIDR (Veyl blocks an IPv6 source as its /64).
+func ipIn(entry, ip string) bool {
+	if entry == ip {
+		return true
+	}
+	p, err := netip.ParsePrefix(entry)
+	a, err2 := netip.ParseAddr(ip)
+	return err == nil && err2 == nil && p.Contains(a)
 }
 
 // excluded reports whether a rule's negated ip_address condition exempts ip.

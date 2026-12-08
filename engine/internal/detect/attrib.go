@@ -47,11 +47,17 @@ type feats struct {
 	campaign              bool
 	exploitPaths          bool     // known CVE exploit or web-shell paths
 	payloads              []string // distinct payload classes tried, sorted
+	secrets               float64  // share of requests for secret, config and backup files
+	fakeCrawler           string   // a crawler the user agent claims to be, from an IP outside its published ranges
 }
+
+// claimable: crawlers whose published IP ranges Veyl loads, so a claim to be one can be checked.
+var claimable = []string{"Googlebot", "bingbot", "DuckDuckBot", "Applebot", "GPTBot", "OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "Perplexity-User", "CCBot"}
 
 var wpMarkers = []string{"/wp-", "/xmlrpc.php", "/wp/"}
 
-func featuresOf(rs []model.RequestSample, fam map[string]int64, sigs []model.Signal) feats {
+// unverified: the source is not inside any published crawler range, and those ranges are loaded.
+func featuresOf(rs []model.RequestSample, fam map[string]int64, sigs []model.Signal, unverified bool) feats {
 	f := feats{tools: map[string]int64{}}
 	kinds := map[string]bool{}
 	var nf, wp int64
@@ -73,6 +79,11 @@ func featuresOf(rs []model.RequestSample, fam map[string]int64, sigs []model.Sig
 		}
 		if r.Status == 404 || r.Family == "not_found" {
 			nf += r.Count
+		}
+		for _, c := range claimable {
+			if unverified && f.fakeCrawler == "" && strings.Contains(r.UserAgent, c) {
+				f.fakeCrawler = c
+			}
 		}
 		for _, m := range wpMarkers {
 			if strings.HasPrefix(r.Path, m) {
@@ -136,6 +147,7 @@ func featuresOf(rs []model.RequestSample, fam map[string]int64, sigs []model.Sig
 	}
 	if f.n > 0 {
 		f.notFound, f.wp = float64(nf)/float64(f.n), float64(wp)/float64(f.n)
+		f.secrets = float64(fam["secrets"]+fam["source_disclosure"]) / float64(f.n)
 	}
 	if pairs >= 8 {
 		f.alpha = float64(asc) / float64(pairs)
@@ -248,6 +260,16 @@ func profiles(f feats) []profile {
 			{"machine speed (5+ requests per second)", 1, f.burstRate >= 5, false},
 			{"one tool", 0, f.toolKinds <= 1, true},
 		}},
+		{class: "secrets_harvester", name: "Secret-file harvester", resembles: "a script sweeping for .env files, git configs, keys and backups", traits: []trait{
+			{"mostly secret, config and backup files", 4, f.secrets >= 0.6, true},
+			{"machine speed (1+ request per second)", 2, f.burstRate >= 1, true},
+			{"never looked at the site itself", 1, !f.recon && !f.trap && !f.payloadOnReal, false},
+			{"one tool", 0, f.toolKinds <= 1, true},
+		}},
+		{class: "fake_crawler", name: "Impersonated crawler", resembles: "a scanner wearing " + f.fakeCrawler + "'s user agent", traits: []trait{
+			{"claims to be " + f.fakeCrawler + " from an IP outside its published ranges", 5, f.fakeCrawler != "", true},
+			{"asked for files no crawler is linked to", 2, f.content >= 2, false},
+		}},
 		{class: "slow_scanner", name: "Low-and-slow scanner", resembles: "a throttled scanner or a patient agent", traits: []trait{
 			{"minutes between requests, under any rate limit", 3, f.medianGap >= time.Minute, true},
 			{"only high-value files (secrets, backups)", 2, f.content <= 2 && len(f.payloads) == 0 && !f.recon, true},
@@ -301,11 +323,11 @@ func score(p profile) scored {
 // attribute returns the best-matching profile: one with every required trait and at least 60% of
 // its weighted traits. Distributed is the fallback, because what an IP did says more than how
 // many others did it. nil when nothing fits: an honest "unknown" beats a forced label.
-func attribute(rs []model.RequestSample, fam map[string]int64, sigs []model.Signal) *model.Attribution {
+func attribute(rs []model.RequestSample, fam map[string]int64, sigs []model.Signal, unverified bool) *model.Attribution {
 	if len(rs) == 0 {
 		return nil
 	}
-	f := featuresOf(rs, fam, sigs)
+	f := featuresOf(rs, fam, sigs, unverified)
 	var all []scored
 	for _, p := range profiles(f) {
 		all = append(all, score(p))

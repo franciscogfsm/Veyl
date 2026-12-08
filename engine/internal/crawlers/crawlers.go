@@ -15,6 +15,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/franciscogfsm/Veyl/engine/internal/model"
 )
 
 // Operator is one published crawler range list.
@@ -99,11 +101,11 @@ func (r *Registry) Match(ip string) (string, bool) {
 	if r == nil {
 		return "", false
 	}
-	a, err := netip.ParseAddr(ip)
-	if err != nil {
+	p, ok := model.SourcePrefix(ip) // an address or an IPv6 /64
+	if !ok {
 		return "", false
 	}
-	a = a.Unmap()
+	a := p.Addr()
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, l := range r.lengths {

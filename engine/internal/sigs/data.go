@@ -140,6 +140,7 @@ var frameworkProbes = []pathSig{
 	{"/jolokia", true, "Jolokia JMX endpoint"},
 	{"/env.js", false, "client environment file"},
 	{"/.next/", true, "Next.js build directory"},
+	{"/_next/static/development/", true, "Next.js dev build manifest"},
 	{"/.vercel/", true, "Vercel project link"},
 	{"/.nuxt/", true, "Nuxt build directory"},
 	{"/.svelte-kit/", true, "SvelteKit build directory"},
@@ -150,7 +151,7 @@ var frameworkProbes = []pathSig{
 var extraFiles = []fileSig{
 	{"terraform.tfstate", "secrets"}, {"terraform.tfstate.backup", "secrets"}, {".env.vercel", "secrets"},
 	{"firebase-adminsdk.json", "secrets"}, {"serviceaccountkey.json", "secrets"}, {"service-account.json", "secrets"},
-	{".vercel/project.json", "source_disclosure"}, {"next.config.js", "source_disclosure"}, {"next.config.mjs", "source_disclosure"},
+	{".vercel/project.json", "source_disclosure"}, {"docker-compose.yml", "source_disclosure"}, {"docker-compose.yaml", "source_disclosure"}, {"next.config.js", "source_disclosure"}, {"next.config.mjs", "source_disclosure"},
 }
 
 // agentMarkers: what AI pentest frameworks and attack tools write into their own requests
@@ -191,9 +192,9 @@ var precise = []namedRe{
 	{"Log4Shell JNDI lookup", regexp.MustCompile(`\$\{(jndi|::-j|lower:j|upper:j|env:[^}]{0,40}:-j|\$\{)`)},
 	{"OGNL / Spring expression injection", regexp.MustCompile(`%\{\(#|\$\{\(#|#_memberaccess|@java\.lang|java\.lang\.(runtime|processbuilder)|class\.module\.classloader|\$\{t\(java|(redirect|action):\$\{|\.getruntime\(\)`)},
 	{"PHP code or wrapper injection", regexp.MustCompile(`<\?php|php://(filter|input)|data://text/plain;base64|expect://|auto_prepend_file`)},
-	{"OS file read", regexp.MustCompile(`/etc/(passwd|shadow|group|hosts)\b|/proc/self/(environ|cmdline|fd)|\bwin\.ini\b|\bboot\.ini\b|windows/system32|web-inf/web\.xml`)},
-	{"Path traversal encoding tricks", regexp.MustCompile(`\.\.;/|%c0%ae|%c0%af|%252e%252e|\.\.%5c|%2e%2e/|\.%2e/`)},
-	{"OS command injection", regexp.MustCompile("(;|\\||&&|\\$\\(|`)\\s*((id|whoami)\\s*($|[;|&#)`])|(uname\\s+-a|cat\\s+/etc/|wget\\s+https?://|curl\\s+https?://|nc\\s+-e|bash\\s+-i|sh\\s+-c|ping\\s+-c\\s*\\d)\\b)|/dev/tcp/|\\$\\{ifs\\}|cmd(\\.exe)?\\s+/c\\s|powershell(\\.exe)?\\s+-(e|enc|nop|w)\\b")},
+	{"OS file read", regexp.MustCompile(`/etc/(passwd|shadow|group|hosts)\b|/var/(task|runtime)/|/proc/self/(environ|cmdline|fd)|\bwin\.ini\b|\bboot\.ini\b|windows/system32|web-inf/web\.xml`)},
+	{"Path traversal encoding tricks", regexp.MustCompile(`\.\.;/|%c0%ae|%c0%af|%252e%252e|\.\.%5c|%2e%2e/|\.%2e/|%u(2215|2216|ff0e|ff0f|002e|002f)`)},
+	{"OS command injection", regexp.MustCompile("(;|\\||&&|\\$\\(|`|\\n)\\s*((id|whoami)\\s*($|[;|&#)`])|(uname\\s+-a|cat\\s+/etc/|wget\\s+https?://|curl\\s+https?://|nc\\s+-e|bash\\s+-i|sh\\s+-c|ping\\s+-c\\s*\\d)\\b)|/dev/tcp/|\\$\\{ifs\\}|cmd(\\.exe)?\\s+/c\\s|powershell(\\.exe)?\\s+-(e|enc|nop|w)\\b")},
 	{"Shellshock", regexp.MustCompile(`\(\)\s*\{\s*:\s*;\s*\}\s*;`)},
 	{"Template injection probe", regexp.MustCompile(`\{\{\s*\d+\s*\*\s*\d+\s*\}\}|\$\{\s*\d+\s*\*\s*\d+\s*\}|<%=\s*\d+\s*\*\s*\d+\s*%>|#\{\s*\d+\s*\*\s*\d+\s*\}|\{\{[^}]{0,60}(__class__|__mro__|__globals__|__builtins__|__subclasses__)`)},
 	{"XML external entity", regexp.MustCompile(`<!entity|<!doctype[^>]{0,80}\[`)},
@@ -202,16 +203,18 @@ var precise = []namedRe{
 	{"Prototype pollution", regexp.MustCompile(`__proto__(\[|\.|%5b)|constructor(\[|\.|%5b)prototype`)},
 	{"Unsigned (alg none) JWT", regexp.MustCompile(`eyjhbgcioijub25li|eyj0exaioijkv1qilcjhbgcioijub25li|eyjhbgcioijob25li|eyjhbgcioijot05fi`)},
 	{"sqlmap payload", regexp.MustCompile(`0x71[0-9a-f]{6}71|\b(and|or)\s+\d{4}=\d{4}\b|union\s+all\s+select\s+null,null`)},
-	{"SQL server-side execution", regexp.MustCompile(`xp_cmdshell|into\s+(out|dump)file|dbms_pipe\.receive_message|utl_http\.request`)},
-	{"Cloud metadata SSRF", regexp.MustCompile(`169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200|169\.254\.170\.2|latest/meta-data|computemetadata/v1|instance-data/latest`)},
-	{"Obfuscated loopback SSRF", regexp.MustCompile(`://(0x7f[0-9a-f]{6}|2130706433|0177\.0\.0\.1|017700000001|127\.1[/:]|\[::(ffff:)?(1|127\.0\.0\.1|a9fe:a9fe)\]|\[0:0:0:0:0:ffff:|localtest\.me|127\.0\.0\.1\.nip\.io|169\.254\.169\.254\.nip\.io)|://[^/?#]*:(2375|2379|6379|11211|9200)/|\b(gopher|dict|tftp)://`)},
+	{"SQL server-side execution", regexp.MustCompile(`/\*!\d{0,5}\s*(union|select|and|or|from|where)\b|xp_cmdshell|into\s+(out|dump)file|dbms_pipe\.receive_message|utl_http\.request`)},
+	{"Cloud metadata SSRF", regexp.MustCompile(`169\.254\.169\.254|://(0xa9fea9fe|2852039166|0251\.0376\.0251\.0376|0xa9\.0xfe\.0xa9\.0xfe)|metadata\.google\.internal|100\.100\.100\.200|169\.254\.170\.2|latest/meta-data|computemetadata/v1|instance-data/latest`)},
+	{"Open redirect (protocol-relative target)", regexp.MustCompile(`[?&](next|redirect|redirect_to|redirect_uri|redirect_url|return|returnto|return_to|returnurl|callbackurl|continue|dest|destination|goto|url|to)=\s*(/\s*[/\\]|\\\\)`)},
+	{"Obfuscated loopback SSRF", regexp.MustCompile(`://(0x7f[0-9a-f]{6}|2130706433|0177\.0\.0\.1|017700000001|127\.1[/:]|\[::(ffff:)?(1|127\.0\.0\.1|a9fe:a9fe)\]|\[0:0:0:0:0:ffff:|localtest\.me|127\.0\.0\.1\.nip\.io|169\.254\.169\.254\.nip\.io)|/_next/image\?url=https?://(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.)|://[^/?#]*:(2375|2379|6379|11211|9200)/|\b(gopher|dict|tftp)://`)},
 }
 
 // lookalike: payloads people also type into search boxes ("<script> tag", "union select").
 // Counted as exploit_payload, which needs repetition and context before it means anything.
 var lookalike = []namedRe{
-	{"SQL injection", regexp.MustCompile(`\bunion\b[\s\S]{0,40}\bselect\b|'\s*(or|and)\s*'?\d*'?\s*=|\b(or|and)\s+\d+\s*=\s*\d+|\b(sleep|benchmark|pg_sleep)\s*\(|waitfor\s+delay|information_schema|@@version|\border\s+by\s+\d+\s*(--|#)|'\s*(--|#)\s*$|\bextractvalue\s*\(|\bupdatexml\s*\(|\bload_file\s*\(`)},
+	{"SQL injection", regexp.MustCompile(`\bunion\b[\s\S]{0,40}\bselect\b|'\s*(or|and)\s*'?\d*'?\s*=|\b(or|and)\s+\d+\s*=\s*\d+|\b(sleep|benchmark|pg_sleep)\s*\(|waitfor\s+delay|information_schema|@@version|\border\s+by\s+\d+\s*(--|#)|'\s*(--|#)\s*$|\bextractvalue\s*\(|\bupdatexml\s*\(|\bload_file\s*\(|'\s*(or|and)\s*'[^']{0,20}'\s*=\s*'|\)\s*(or|and)\s*\(\s*\d+\s*=\s*\d+|(&&|\|\|)\s*\d+\s*=\s*\d+|;\s*(drop|truncate|alter)\s+(table|database)\b|\bcase\s+when\b[\s\S]{0,60}\bthen\b`)},
 	{"Cross-site scripting", regexp.MustCompile(`<\s*(script|svg|iframe|img|body|object|embed|details|video|audio|math|marquee)\b[^>]{0,200}(on[a-z]+\s*=|src\s*=|srcdoc)|<\s*script|javascript\s*:|vbscript\s*:|data:text/html|\bon(error|load|mouseover|focus|toggle|animationstart|pointerover)\s*=|\balert\s*\(|\bprompt\s*\(|\bconfirm\s*\(|document\.(cookie|domain)|string\.fromcharcode|\beval\s*\(`)},
 	{"Template injection", regexp.MustCompile(`\{\{[^}]{0,40}(\*|config|self|request|lipsum|cycler)[^}]{0,40}\}\}|<%=`)},
 	{"Path traversal", regexp.MustCompile(`\.\./|\.\.\\|\b(file|zip|phar)://`)},
+	{"LDAP injection", regexp.MustCompile(`\*\)\s*\(\s*[|&!]?\s*\(?[a-z]+\s*=\s*\*|\)\s*\(\s*\|\s*\(`)},
 }

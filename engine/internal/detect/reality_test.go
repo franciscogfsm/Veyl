@@ -718,6 +718,9 @@ var expected = map[string]string{
 	"hexstrike_agent": "ai_agent", "pentagi_agent": "ai_agent", "nuclei_flood": "template_scanner",
 	"sqlmap": "sqli_tool", "ffuf": "dir_bruteforce", "gobuster_stealth": "dir_bruteforce", "nikto": "vuln_scanner",
 	"wpscan": "cms_scanner", "wp_bot": "cms_scanner|exploit_bot", "low_and_slow": "slow_scanner", "residential_botnet": "distributed", "cve_spray": "exploit_bot", "webshell_hunter": "exploit_bot", "artex_selfid": "ai_agent", "rotating_swarm": "distributed|ai_agent", // an agent's playbook split over proxies is both
+	// hard_test.go
+	"api_agent_quiet": "ai_agent", "browser_agent": "ai_agent", "below_challenge": "dir_bruteforce", "encoded_scanner": "secrets_harvester",
+	"fake_googlebot": "fake_crawler", "ipv6_rotator": "distributed|ai_agent", "ua_rotator": "ai_agent",
 }
 
 var confRank = map[model.Confidence]int{"": 0, model.ConfNone: 0, model.ConfLow: 1, model.ConfMedium: 2, model.ConfHigh: 3}
@@ -730,6 +733,7 @@ func runReality(seed uint64, scale int) map[string]*rOutcome {
 		w.normal(r)
 	}
 	w.attackers(r)
+	w.hard(r)
 	slices.SortStableFunc(w.hits, func(a, b rHit) int { return int(a.at - b.at) })
 
 	out := map[string]*rOutcome{}
@@ -737,6 +741,7 @@ func runReality(seed uint64, scale int) map[string]*rOutcome {
 		out[ip] = &rOutcome{kind: k, bad: w.bad[ip], first: -1}
 	}
 	eng := detect.New(detect.DefaultConfig())
+	eng.SetCrawlers(func(string) (string, bool) { return "", false }) // ranges loaded; no simulated IP is a real crawler's
 	fams := []string{}
 	for _, f := range sensor.Families {
 		fams = append(fams, f.ID)
@@ -798,7 +803,7 @@ func runReality(seed uint64, scale int) map[string]*rOutcome {
 			flush(next)
 			next += batch
 		}
-		o := out[h.ip]
+		o := out[model.SourceKey(h.ip)]
 		if o.first < 0 {
 			o.first = h.at
 		}
@@ -999,10 +1004,16 @@ func TestReality(t *testing.T) {
 	// Floors, not targets: blocked (recommended) share per attacker, and detected (medium+) for
 	// the two kept below a block on purpose (a robots.txt-ignoring crawler looks like the trap reader).
 	for k, floor := range map[string]float64{"artex_full": 1, "payload_agent": 1, "low_and_slow": 0.9, "artex_stealth": 0.85, "wp_bot": 0.75, "rotating_swarm": 0.7,
-		"artex_selfid": 1, "webshell_hunter": 0.75, "sqlmap": 1, "hexstrike_agent": 1, "pentagi_agent": 1} {
+		"artex_selfid": 1, "webshell_hunter": 0.75, "sqlmap": 1, "hexstrike_agent": 1, "pentagi_agent": 1,
+		"ipv6_rotator": 1, "browser_agent": 1, "encoded_scanner": 1, "fake_googlebot": 1, "ua_rotator": 1, "api_agent_quiet": 1, "below_challenge": 1, "glacial": 0.6} {
 		if a := by[k]; float64(a.caught) < floor*float64(a.units) {
 			t.Errorf("%s: blocked %d of %d, floor %.0f%%", k, a.caught, a.units, floor*100)
 		}
+	}
+	// One request per residential proxy: blocking addresses that never return is pointless, so these are
+	// flagged for review (medium). Only members whose probe was precise and off the linkable paths can be linked.
+	if a := by["proxy_per_request"]; a != nil && float64(a.high+a.med) < 0.25*float64(a.units) {
+		t.Errorf("proxy_per_request: linked %d of %d one-shot proxies, floor 25%%", a.high+a.med, a.units)
 	}
 	// Exploit sprays are blocked when correlated with other sources; alone they are flagged for review.
 	for _, k := range []string{"nextjs_hunter", "trap_reader", "credential_stuffing", "password_spray", "cve_spray", "log4shell_spray"} { // flagged for review; slow credential stuffing is never blocked on its own

@@ -56,6 +56,7 @@ type sourceState struct {
 	samples     []model.RequestSample
 	loginFails  []time.Time     // refused POSTs to login endpoints, newest last (credential stuffing)
 	prevHigh    *model.Incident // restored from a snapshot: only LastSeen, Score and Delta, never listed
+	visited     time.Time       // last ordinary request seen after a probe (drain visit marker)
 }
 
 // loginPath: endpoints that take a password. Token refresh and session polling are left out:
@@ -140,7 +141,31 @@ type projectState struct {
 	allowlist  func(ip string) bool
 	suppressed map[string]time.Time // source -> until (labelled legitimate)
 	stats      ProjectStats
+	fleet      map[string]map[string]fleetHit // client fingerprint (user agent, JA4) -> sources that sent it a precise probe
+	inFleet    map[string]fleetInfo           // this poll: one-shot sources linked into a rotating fleet
 }
+
+type fleetHit struct {
+	at   time.Time
+	path string
+}
+
+type fleetInfo struct{ size, paths int }
+
+// Rotation: an operator sending each request from a new proxy leaves one or two probes per
+// address. fleetMin one-shot sources with one client fingerprint inside fleetWindow, asking for
+// mostly different paths, are one fleet. (A viral link to /.env sends many people to one path.)
+const (
+	fleetMin    = 8
+	fleetWindow = 15 * time.Minute
+	fleetQuiet  = time.Minute
+)
+
+// linkable: the probe paths people share and click as a joke or a warning ("lol, site/.env").
+// A one-shot on one of these looks exactly like a person following a link, so it never joins a
+// fleet; sweeps that rotate proxies are recognised by everything else they ask for.
+var linkable = map[string]bool{"/.env": true, "/.git/config": true, "/.git/HEAD": true, "/.git": true, "/.git/": true, "/wp-login.php": true, "/wp-admin": true, "/wp-admin/": true,
+	"/phpmyadmin": true, "/phpmyadmin/": true, "/admin.php": true, "/backup.zip": true, "/.DS_Store": true, "/xmlrpc.php": true, "/config.php": true, "/.aws/credentials": true, "/id_rsa": true}
 
 type fpGroup struct {
 	fams []string
@@ -180,6 +205,16 @@ func (p *projectState) prune(since, oldest time.Time) {
 		if t.Before(oldest) {
 			delete(p.surge, o)
 			p.dropSurgeMin(t)
+		}
+	}
+	for fp, g := range p.fleet {
+		for o, h := range g {
+			if h.at.Before(since) {
+				delete(g, o)
+			}
+		}
+		if len(g) == 0 {
+			delete(p.fleet, fp)
 		}
 	}
 	for fp, g := range p.fps {
@@ -248,7 +283,7 @@ func New(cfg Config) *Engine {
 func (e *Engine) project(tenant, id string) *projectState {
 	p := e.projects[id]
 	if p == nil {
-		p = &projectState{tenant: tenant, sources: map[string]*sourceState{}, fps: map[string]*fpGroup{}, surge: map[string]time.Time{}, surgeMin: map[int64]int{}, highs: map[string]bool{}, suppressed: map[string]time.Time{},
+		p = &projectState{tenant: tenant, sources: map[string]*sourceState{}, fps: map[string]*fpGroup{}, surge: map[string]time.Time{}, surgeMin: map[int64]int{}, highs: map[string]bool{}, suppressed: map[string]time.Time{}, fleet: map[string]map[string]fleetHit{},
 			stats: ProjectStats{ByKind: map[string]int64{}, mitSrc: map[string]bool{}, senSrc: map[string]bool{}}}
 		e.projects[id] = p
 	}
@@ -277,6 +312,15 @@ func (e *Engine) Process(tenant, projectID string, obs []model.Observation, now 
 	p := e.project(tenant, projectID)
 	touched := map[string]*sourceState{}
 	for _, o := range obs {
+		if o.Kind == model.KindVisit { // not evidence: only tells a person browsing from a one-shot proxy
+			if s := p.sources[o.Source]; s != nil && o.End.After(s.visited) {
+				s.visited = o.End
+				if s.incident != nil && hasSignal(s.incident.Signals, "rotation") {
+					touched[o.Source] = s
+				}
+			}
+			continue
+		}
 		e.count(p, o)
 		s := p.sources[o.Source]
 		if s == nil {
@@ -300,6 +344,15 @@ func (e *Engine) Process(tenant, projectID string, obs []model.Observation, now 
 			e.markCross(o.Source, projectID, o.End)
 		}
 		touched[o.Source] = s
+		if probeKind(o.Kind) && o.UserAgent != "" && o.Path != "" && fleetFamily(o.Family) {
+			fp := o.UserAgent + "|" + o.JA4
+			g := p.fleet[fp]
+			if g == nil {
+				g = map[string]fleetHit{}
+				p.fleet[fp] = g
+			}
+			g[o.Source] = fleetHit{o.End, o.Path}
+		}
 		if o.Method == "POST" && (o.Status == 401 || o.Status == 403) && loginPath.MatchString(strings.ToLower(o.Path)) {
 			for range min(o.Count, 50) {
 				s.loginFails = append(s.loginFails, o.End)
@@ -326,6 +379,17 @@ func (e *Engine) Process(tenant, projectID string, obs []model.Observation, now 
 		}
 	}
 	p.prune(now.Add(-e.cfg.Window), now.Add(-2*e.cfg.Window))
+	// Members that came before the fleet was recognisable are evaluated again, once.
+	p.inFleet = map[string]fleetInfo{}
+	for fp := range p.fleet {
+		members, paths := e.fleetMembers(p, fp, now)
+		for _, m := range members {
+			p.inFleet[m] = fleetInfo{len(members), paths}
+			if s := p.sources[m]; touched[m] == nil && (s.incident == nil || !hasSignal(s.incident.Signals, "rotation")) {
+				touched[m] = s
+			}
+		}
+	}
 	// Sorted, so correlation between sources in the same poll is reproducible.
 	srcs := make([]string, 0, len(touched))
 	for src := range touched {
@@ -779,6 +843,14 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 			Uncertainty: "Unrelated scanners can start at the same time by chance, more often on a popular site.",
 		})
 	}
+	if f, ok := p.inFleet[src]; ok {
+		sigs = append(sigs, model.Signal{
+			ID: "rotation", Class: "correlation", Weight: 24,
+			Observed:    fmt.Sprintf("%d sources with this exact user agent and TLS fingerprint each made only 1-3 requests, all probes, for %d different paths within %s.", f.size, f.paths, fleetWindow),
+			Why:         "Rotating proxies give every request a new address so no IP ever looks busy. One client spreading different probes over many one-shot addresses is one operator.",
+			Uncertainty: "Popular browsers share a fingerprint; the different paths and the absence of any ordinary request are what link these. Kept at medium: the addresses rarely return, and the guards stop the probes themselves.",
+		})
+	}
 	// linked: how far past the linking threshold the campaign or swarm evidence is (negative = not linked)
 	// Without a 404 sensor a spam-following crawler can't be told apart by its misses: ask for more.
 	minLinked := int64(5)
@@ -931,6 +1003,8 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 	inc.Uncertainty = uncertainty(fam, p.coverage)
 	if hasSignal(sigs, "campaign") {
 		inc.CampaignID = "cmp_" + short(projectID+"|"+s.fp)
+	} else if hasSignal(sigs, "rotation") && len(s.samples) > 0 {
+		inc.CampaignID = "cmp_" + short(projectID+"|rot|"+s.samples[len(s.samples)-1].UserAgent+"|"+s.samples[len(s.samples)-1].JA4)
 	}
 	allow := p.allowlist != nil && p.allowlist(src)
 	_, suppressed := p.suppressed[src]
@@ -993,7 +1067,7 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 	inc.Summary = summary(inc, probe)
 	inc.Actor = nil
 	if inc.Confidence.Rank() >= model.ConfMedium.Rank() {
-		inc.Actor = attribute(s.samples, fam, sigs)
+		inc.Actor = attribute(s.samples, fam, sigs, e.crawler != nil && inc.Crawler == "")
 	}
 	return inc
 }
@@ -1094,6 +1168,62 @@ func familyRate(ev []evt, since time.Time, family string) float64 {
 }
 
 // isGeneric: families some ordinary users produce (not precise, or a search-term lookalike). The merged rule is precise.
+// fleetFamily: precise families a one-shot visitor never reaches by mistype or search.
+func fleetFamily(f string) bool { d, ok := sensor.Get(f); return ok && d.Promotable && !d.Lookalike }
+
+// fleetMembers returns the one-shot, probe-only sources sharing fingerprint fp in the last
+// fleetWindow, and how many different paths they asked for, when they make a fleet.
+func (e *Engine) fleetMembers(p *projectState, fp string, now time.Time) ([]string, int) {
+	since, evidence, quiet := now.Add(-fleetWindow), now.Add(-e.cfg.Window), now.Add(-fleetQuiet)
+	byPath := map[string][]string{}
+	for src, h := range p.fleet[fp] {
+		s := p.sources[src]
+		// A member stayed silent a minute after its probe: a person who followed a link loads the page.
+		if h.at.Before(since) || h.at.After(quiet) || linkable[h.path] || s == nil || !probeOnly(s, evidence) || p.allowlist != nil && p.allowlist(src) {
+			continue
+		}
+		if _, ok := e.verified(src); ok {
+			continue
+		}
+		byPath[h.path] = append(byPath[h.path], src)
+	}
+	// A sweep sends each path once. A path two of them asked for is a link people followed (a viral
+	// joke about /.env), even while a fleet with the same browser fingerprint is active: left out.
+	var out []string
+	paths := map[string]bool{}
+	for path, srcs := range byPath {
+		if len(srcs) == 1 {
+			out = append(out, srcs...)
+			paths[path] = true
+		}
+	}
+	if len(out) < fleetMin || 4*len(paths) < 3*fleetMin || 2*len(paths) < len(out) {
+		return nil, 0
+	}
+	sort.Strings(out)
+	return out, len(paths)
+}
+
+// probeKind: a probe that got through, or one a Veyl guard denied (still the same probe).
+func probeKind(k model.RuleKind) bool { return k == model.KindSensor || k == model.KindVeyl }
+
+// probeOnly: at most 3 requests in the window, every one a precise probe (no page, no ordinary 404).
+func probeOnly(s *sourceState, since time.Time) bool {
+	if s.visited.After(since) {
+		return false
+	}
+	n := int64(0)
+	for _, x := range s.events {
+		if !x.end.After(since) {
+			continue
+		}
+		if n += x.count; n > 3 || !probeKind(x.kind) || !fleetFamily(x.family) {
+			return false
+		}
+	}
+	return n > 0
+}
+
 func isGeneric(f string) bool {
 	d, ok := sensor.Get(f)
 	return ok && (!d.Promotable || d.Lookalike)

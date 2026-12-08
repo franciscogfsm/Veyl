@@ -108,6 +108,9 @@ func TestNormalTrafficStaysQuiet(t *testing.T) {
 		{"/", "python-requests/2.31.0", 200}, {"/", "curl/8.5.0", 200}, {"/", "Go-http-client/2.0", 200}, {"/", "", 200},
 		{"/", "Cartex/1.0", 200}, {"/", "smartex-agent/2.0", 200}, {"/", "Artex/1.0 (iPhone; iOS 18.1)", 200}, {"/", "Autoptimize/3.1", 200},
 		{"/api/auth/session", chrome, 401}, {"/api/v1/config", chrome, 404}, {"/static/js/main.js.map", chrome, 200},
+		{"/auth/magic?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIn0.c2ln", chrome, 200}, {"/redirect?to=%2Fdocs%2Fapi", chrome, 200},
+		{"/_next/image?url=https%3A%2F%2Fcdn.example.com%2Fa.png&w=64&q=75", chrome, 200}, {"/docs/prototype-boards", chrome, 200},
+		{"/blog/var/task-runner", chrome, 200}, {"/login?next=https%3A%2F%2Fapp.example.com%2F", chrome, 200}, {"/search?q=docker-compose.yml", chrome, 200},
 	} {
 		h := Match(sensor.Request{RawPath: c.path, UserAgent: c.ua, Status: c.status}, "")
 		if !ok[h.Family] && !(base[h.Family] && h.Name == "") {

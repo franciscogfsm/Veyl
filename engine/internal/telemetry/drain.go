@@ -120,12 +120,22 @@ func (n *Normalizer) Drain(projectID, providerProjectID, trap string, logs []Dra
 		if tr != nil {
 			tr.add(at, p.ClientIP, status, local || p.WafAction != "", acted)
 		}
+		// Probing sources are remembered for 10 minutes; an ordinary request from one is passed on
+		// once per delivery as a visit: people who follow a bad link go on browsing, rotating proxies don't.
+		probeKey := "probe|" + projectID + "|" + model.SourceKey(p.ClientIP)
 		if !local && p.WafAction == "" {
+			if t := n.seen(probeKey); t != 0 && at.UnixMilli()-t <= 10*60*1000 {
+				if _, ok := byKey["visit|"+probeKey]; !ok {
+					byKey["visit|"+probeKey] = len(out)
+					out = append(out, model.Observation{ProjectID: projectID, Source: model.SourceKey(p.ClientIP), Host: p.Host, Kind: model.KindVisit, Outcome: model.OutcomeAllowed, Count: 1, Start: at, End: at})
+				}
+			}
 			continue
 		}
+		n.store(probeKey, at.UnixMilli())
 		path, _, _ := strings.Cut(p.Path, "?") // query strings can carry tokens
 		path = clip(path, 300)
-		o := model.Observation{ProjectID: projectID, Source: p.ClientIP, Host: p.Host, RuleID: p.WafRuleID, RuleName: idx[p.WafRuleID],
+		o := model.Observation{ProjectID: projectID, Source: model.SourceKey(p.ClientIP), Host: p.Host, RuleID: p.WafRuleID, RuleName: idx[p.WafRuleID],
 			Outcome: outcome(p.WafAction), Count: 1, Start: at, End: at,
 			Method: clip(p.Method, 10), Path: path, Status: status, Bytes: max(p.Bytes, 0), UserAgent: ua, JA4: clip(l.JA4, 100),
 			Tool: sensor.Tool(sensor.Request{RawPath: p.Path, UserAgent: ua}), Payload: sensor.Payload(p.Path), Sig: hit.Name}

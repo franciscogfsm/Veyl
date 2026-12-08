@@ -129,13 +129,15 @@ export function Shell({ children }: { children: ReactNode }) {
             <li key={s.label}>
               <Link href={c.base + s.tabs[0].href} title={sidebarCollapsed ? s.label : undefined} aria-current={active && !nested ? "page" : undefined} className={cx("relative flex h-9 items-center gap-2.5 rounded-md px-3 text-[13px] transition-colors", active ? cx("font-medium text-fg", !nested && "bg-accent-soft", sidebarCollapsed && "lg:bg-accent-soft") : "text-fg-2 hover:bg-accent-soft hover:text-fg", sidebarCollapsed && "lg:h-8 lg:justify-center lg:px-0")}>
                 <Icon className="size-4 shrink-0" strokeWidth={1.8} />
-                <span className={sidebarCollapsed ? "lg:sr-only" : undefined}>{s.label}</span>
+                <span className={cx("flex-1", sidebarCollapsed && "lg:sr-only")}>{s.label}</span>
                 {s.label === "Response" && c.mitigations.some((m) => m.status === "proposed") && <span className={cx("ml-auto size-1.5 rounded-full bg-ember", sidebarCollapsed && "lg:absolute lg:top-1 lg:right-1")} aria-label="pending approvals" />}
                 {s.label === "Incidents" && open > 0 && <span className={cx("ml-auto text-[11px] tabular text-fg-3", sidebarCollapsed && "lg:sr-only")}>{open}</span>}
+                {nested && <ChevronDown aria-hidden="true" className={cx("size-3.5 shrink-0 text-fg-3 motion-safe:transition-transform", !active && "-rotate-90", sidebarCollapsed && "lg:hidden")} />}
               </Link>
-              {/* Every page in the section, so nothing hides behind a tab. Hidden when the sidebar is collapsed. */}
-              {nested && (
-                <ul className={cx("relative mt-0.5 mb-1 ml-[21px] space-y-px border-l border-line pl-2.5", sidebarCollapsed && "lg:hidden")}>
+              {/* Only the current section opens, so the sidebar fits without scrolling. Hidden when collapsed. */}
+              <AnimatePresence initial={false}>
+              {nested && active && (
+                <motion.ul initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }} className={cx("relative ml-[21px] space-y-px overflow-hidden border-l border-line pl-2.5", sidebarCollapsed && "lg:hidden")}>
                   {s.tabs.map((t) => {
                     const on = tabActive(t.href, rel);
                     return (
@@ -147,8 +149,9 @@ export function Shell({ children }: { children: ReactNode }) {
                       </li>
                     );
                   })}
-                </ul>
+                </motion.ul>
               )}
+              </AnimatePresence>
             </li>
           );
         })}

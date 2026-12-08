@@ -172,21 +172,13 @@ func (m *Manager) Allowed(projectID, ip string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := m.projects[projectID]
-	a, err := netip.ParseAddr(ip)
-	if p == nil || err != nil {
-		return false
-	}
-	for _, pr := range p.policy.Allowlist {
-		if pr.Contains(a) {
-			return true
-		}
-	}
-	return false
+	return p != nil && m.allowedLocked(p, ip)
 }
 
 func validSource(ip string) error {
-	a, err := netip.ParseAddr(ip)
-	if err != nil || !a.IsValid() || a.IsPrivate() || a.IsLoopback() || a.IsUnspecified() || a.IsMulticast() ||
+	p, ok := model.SourcePrefix(ip) // an address or an IPv6 /64, never a wider range
+	a := p.Addr()
+	if !ok || p.Bits() != a.BitLen() && !(a.Is6() && p.Bits() == 64) || !a.IsValid() || a.IsPrivate() || a.IsLoopback() || a.IsUnspecified() || a.IsMulticast() ||
 		a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast() {
 		return ErrBadSource
 	}
@@ -278,13 +270,14 @@ func (m *Manager) propose(ctx context.Context, p *project, inc model.Incident, a
 	return mit, nil
 }
 
+// allowedLocked: a /64 source is allowed when any allowlisted address falls inside it.
 func (m *Manager) allowedLocked(p *project, ip string) bool {
-	a, err := netip.ParseAddr(ip)
-	if err != nil {
+	src, ok := model.SourcePrefix(ip)
+	if !ok {
 		return false
 	}
 	for _, pr := range p.policy.Allowlist {
-		if pr.Contains(a) {
+		if pr.Overlaps(src) {
 			return true
 		}
 	}

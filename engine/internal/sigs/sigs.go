@@ -234,7 +234,16 @@ func unescape(s string, dec func(string) (string, error)) string {
 
 // suspicious is a cheap prefilter on the decoded request: plain words, slashes and = & skip the regexes.
 func suspicious(s string) bool {
-	return strings.ContainsAny(s, "'\"<>(){}$;|`\\[]@~*!#\r\n ") || strings.Contains(s, "..") || strings.Contains(s, "://")
+	if strings.ContainsAny(s, "'\"<>(){}$;|`\\[]@~*!#\r\n ") || strings.Contains(s, "..") || strings.Contains(s, "://") {
+		return true
+	}
+	// Payloads made only of words and slashes: file paths, dotted keys, protocol-relative redirects, JWTs, %u encoding.
+	for _, m := range []string{"/etc/", "/proc/", "/var/task", "/var/runtime", "win.ini", "__proto__", "prototype", "=//", "eyj", "%u"} {
+		if strings.Contains(s, m) {
+			return true
+		}
+	}
+	return false
 }
 
 // encodedTrick: encodings that only show in the raw request (double encoding, overlong UTF-8, CRLF).

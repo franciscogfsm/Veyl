@@ -30,6 +30,7 @@ const (
 	KindSensor   RuleKind = "sensor"   // Veyl log-only telemetry rule
 	KindVeyl     RuleKind = "veyl"     // Veyl enforcement rule
 	KindUnknown  RuleKind = "unknown"
+	KindVisit    RuleKind = "visit" // drain only: an ordinary request from a source that probed recently; marks a person browsing, never evidence
 )
 
 // Observation is one normalized provider firewall aggregate: N requests from one

@@ -224,12 +224,12 @@ func Run(ctx context.Context, cfg Config) (*Result, *engine.Engine, error) {
 			DeniedSystem: t.DeniedBy["system"], DeniedCustomer: t.DeniedBy["customer"], DeniedVeyl: t.DeniedBy["veyl"], Collateral: t.CollateralVeyl}
 		ar.VercelCaught = t.DeniedBy["system"]+t.DeniedBy["customer"] > 0
 		ar.VercelFull = ar.VercelCaught && t.Allowed == 0
-		if inc, ok := byIP[a.IP]; ok {
+		if inc, ok := byIP[model.SourceKey(a.IP)]; ok { // IPv6 actors are tracked by their /64
 			ar.Confidence, ar.Recommended, ar.Delta = string(inc.Confidence), inc.Shadow != nil, string(inc.Delta)
 		} else {
 			ar.Confidence = "none"
 		}
-		if at, ok := firstHigh[a.IP]; ok && !t.FirstMalicious.IsZero() {
+		if at, ok := firstHigh[model.SourceKey(a.IP)]; ok && !t.FirstMalicious.IsZero() {
 			ar.TimeToDetect = at.Sub(t.FirstMalicious)
 		}
 		if !t.FirstVeylDeny.IsZero() && !t.FirstMalicious.IsZero() {

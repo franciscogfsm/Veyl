@@ -137,11 +137,11 @@ func (d *DB) Len() int {
 
 // Lookup returns where ip comes from, or nil when nothing is known.
 func (d *DB) Lookup(ip string) *model.Origin {
-	a, err := netip.ParseAddr(ip)
-	if err != nil {
+	p, ok := model.SourcePrefix(ip) // an address or an IPv6 /64 (ranges are matched on the top 64 bits anyway)
+	if !ok {
 		return nil
 	}
-	a = a.Unmap()
+	a := p.Addr()
 	d.mu.RLock()
 	t, tor := d.t, d.tor
 	d.mu.RUnlock()

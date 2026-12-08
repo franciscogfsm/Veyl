@@ -421,7 +421,9 @@ func (e *Engine) PollOnce(ctx context.Context, id string) error {
 func (e *Engine) process(ctx context.Context, r *runtime, rec store.Project, obs []model.Observation, now time.Time) []model.Incident {
 	changed := e.Detect.Process(rec.TenantID, rec.ID, obs, now)
 	for i := range obs {
-		e.publish(rec.TenantID, LiveEvent{Type: "observation", ProjectID: rec.ID, Obs: &obs[i]})
+		if obs[i].Kind != model.KindVisit { // a marker for detection, not activity to show
+			e.publish(rec.TenantID, LiveEvent{Type: "observation", ProjectID: rec.ID, Obs: &obs[i]})
+		}
 	}
 	for i := range changed {
 		inc := changed[i]
@@ -478,7 +480,9 @@ func (e *Engine) IngestDrain(ctx context.Context, id string, logs []telemetry.Dr
 	}
 	r.health.Drain.Bytes += int64(bytes)
 	for _, o := range obs {
-		r.health.Drain.Requests += o.Count
+		if o.Kind != model.KindVisit { // markers, not tagged requests
+			r.health.Drain.Requests += o.Count
+		}
 	}
 	return true
 }
