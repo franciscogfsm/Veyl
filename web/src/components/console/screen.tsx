@@ -7,6 +7,7 @@ import { Connect } from "@/components/console/screens/connect";
 import { Decoys } from "@/components/console/screens/decoys";
 import { Delta } from "@/components/console/screens/delta";
 import { Evidence, Incidents } from "@/components/console/screens/incidents";
+import { KillChain } from "@/components/console/screens/killchain";
 import { Live } from "@/components/console/screens/live";
 import { Audit, Billing, Health, NotFound, Projects, SettingsScreen } from "@/components/console/screens/manage";
 import { Overview, Traffic } from "@/components/console/screens/overview";
@@ -26,6 +27,7 @@ export function Screen() {
     case "traffic": return <Traffic />;
     case "live": return <Live />;
     case "incidents": return b ? <Evidence id={decodeURIComponent(b)} /> : <Incidents />;
+    case "killchain": return <KillChain />;
     case "replay": return b ? <Replay id={decodeURIComponent(b)} /> : <Incidents />;
     case "shadow": return <Shadow />;
     case "mitigations": return <Mitigations />;
