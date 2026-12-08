@@ -8,12 +8,15 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/franciscogfsm/Veyl/engine/internal/bench"
+	"github.com/franciscogfsm/Veyl/engine/internal/engine"
 	"github.com/franciscogfsm/Veyl/engine/internal/model"
 	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
 )
@@ -26,6 +29,7 @@ func main() {
 
 	cfg := bench.DefaultConfig()
 	cfg.Seed = *seed
+	cfg.Setup = func(e *engine.Engine) { e.Detect.SetOrigin(demoOrigin(e)) }
 	shadow, eng, err := bench.Run(ctx, cfg)
 	must(err)
 	ecfg := cfg
@@ -90,6 +94,47 @@ func main() {
 	must(os.MkdirAll(filepath.Dir(*out), 0o755))
 	must(os.WriteFile(*out, b, 0o644))
 	fmt.Printf("wrote %s (%d KB, %d incidents, %d feed rows)\n", *out, len(b)/1024, len(shadow.Incidents), len(shadow.Feed))
+}
+
+// demoOrigin gives every simulated IP a plausible network. Illustrative only: the demo's IPs are
+// documentation addresses with no real origin. Verified crawlers get their operator's network.
+func demoOrigin(e *engine.Engine) func(ip string) *model.Origin {
+	attackers := []model.Origin{
+		{ASN: 14061, Org: "DigitalOcean, LLC", Country: "US", Network: "datacenter"},
+		{ASN: 24940, Org: "Hetzner Online GmbH", Country: "DE", Network: "datacenter"},
+		{ASN: 16509, Org: "Amazon.com, Inc.", Country: "US", Network: "datacenter"},
+		{ASN: 9009, Org: "M247 Europe SRL", Country: "RO", Network: "vpn"},
+		{ASN: 16276, Org: "OVH SAS", Country: "FR", Network: "datacenter"},
+		{ASN: 51167, Org: "Contabo GmbH", Country: "DE", Network: "datacenter"},
+		{ASN: 208323, Org: "Foundation for Applied Privacy", Country: "AT", Network: "tor"},
+		{ASN: 45102, Org: "Alibaba (US) Technology Co., Ltd.", Country: "CN", Network: "datacenter"},
+		{ASN: 60068, Org: "Datacamp Limited", Country: "GB", Network: "vpn"},
+		{ASN: 7922, Org: "Comcast Cable Communications, LLC", Country: "US"},
+		{ASN: 3320, Org: "Deutsche Telekom AG", Country: "DE"},
+	}
+	crawler := map[string]model.Origin{
+		"Google":  {ASN: 15169, Org: "Google LLC", Country: "US", Network: "datacenter"},
+		"Bing":    {ASN: 8075, Org: "Microsoft Corporation", Country: "US", Network: "datacenter"},
+		"Apple":   {ASN: 714, Org: "Apple Inc.", Country: "US"},
+		"GPT":     {ASN: 8075, Org: "Microsoft Corporation", Country: "US", Network: "datacenter"},
+		"OAI":     {ASN: 8075, Org: "Microsoft Corporation", Country: "US", Network: "datacenter"},
+		"ChatGPT": {ASN: 8075, Org: "Microsoft Corporation", Country: "US", Network: "datacenter"},
+	}
+	return func(ip string) *model.Origin {
+		if op, ok := e.Crawlers.Match(ip); ok {
+			for k, o := range crawler {
+				if strings.HasPrefix(op, k) {
+					return &o
+				}
+			}
+			o := model.Origin{ASN: 16509, Org: "Amazon.com, Inc.", Country: "US", Network: "datacenter"}
+			return &o
+		}
+		h := fnv.New32a()
+		h.Write([]byte(ip))
+		o := attackers[h.Sum32()%uint32(len(attackers))]
+		return &o
+	}
 }
 
 var ipRe = regexp.MustCompile(`"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})"`)

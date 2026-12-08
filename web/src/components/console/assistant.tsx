@@ -96,7 +96,7 @@ function Thinking({ label }: { label: string }) {
   );
 }
 
-type Story = { headline: string; happened: string; who: string; exposed: string };
+type Story = { headline: string; happened: string; who: string; exposed: string; next?: string };
 type Explained = { story: Story; model: string; usage: Answer["usage"] };
 
 type StoryState = { status: "loading" } | { status: "ready"; result: Explained } | { status: "error"; message: string };
@@ -135,7 +135,7 @@ function Words({ text, delay = 0 }: { text: string; delay?: number }) {
   );
 }
 
-const sections: [keyof Story, string][] = [["happened", "What happened"], ["who", "Who it looks like"], ["exposed", "Was anything exposed"]];
+const sections: [keyof Story, string][] = [["happened", "What happened"], ["who", "Who it looks like"], ["exposed", "Was anything exposed"], ["next", "What it would try next"]];
 
 /** The AI's read of an incident, reused across visits for the same verdict and model. */
 export function IncidentStory({ inc }: { inc: Incident }) {
@@ -183,7 +183,7 @@ export function IncidentStory({ inc }: { inc: Incident }) {
         ) : s ? (
           <motion.div key={s.headline + s.happened} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-3">
             {s.headline && <h2 className="text-[19px] leading-snug font-semibold tracking-[-0.015em] text-balance sm:text-[21px]"><Words text={s.headline} /></h2>}
-            <div className={cx("mt-3 grid gap-x-6 gap-y-3", s.headline && "md:grid-cols-3")}>
+            <div className={cx("mt-3 grid gap-x-6 gap-y-3", s.headline && (s.next ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3"))}>
               {sections.filter(([k]) => s[k]).map(([k, label], i) => (
                 <motion.div key={k} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + i * 0.08 }} className="min-w-0 border-t border-line pt-2">
                   <h3 className="text-[11px] font-semibold tracking-[0.08em] text-fg-3 uppercase">{label}</h3>
@@ -203,7 +203,7 @@ function ButtonLinkSmall({ href, children }: { href: string; children: ReactNode
   return <Link href={href} className="inline-flex h-7 items-center gap-1 rounded-[10px] bg-fg px-2.5 text-[12px] font-medium text-bg transition-opacity hover:opacity-90">{children} <ArrowRight className="size-3" /></Link>;
 }
 
-const starters = ["How many attacks happened today?", "Which tools attacked me the most?", "Did anything from ARTEX hit me?", "What needs my attention right now?"];
+const starters = ["How many attacks happened today?", "Where are the attacks coming from?", "Which tools attacked me the most?", "What needs my attention right now?"];
 const demoPrompts = ["How many incidents were detected?", "What needs my attention?", "What would Shadow Mode have blocked?"];
 
 function demoReply(question: string, incidents: Incident[]) {

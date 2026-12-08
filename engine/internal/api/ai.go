@@ -47,10 +47,10 @@ func (s *Server) aiClient() *ai.Client {
 	return ai.New()
 }
 
-// vercelConn is GetConnection for the Vercel handlers: it hides the OpenRouter key.
+// vercelConn is GetConnection for the Vercel handlers: it hides the OpenRouter key and alert settings.
 func (s *Server) vercelConn(tenant, id string) (store.Connection, error) {
 	c, err := s.Store.GetConnection(tenant, id)
-	if err == nil && c.Provider == aiProvider {
+	if err == nil && (c.Provider == aiProvider || c.Provider == alertProvider) {
 		return store.Connection{}, store.ErrNotFound
 	}
 	return c, err

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { AreaChart, DeltaFlow, Legend } from "@/components/charts/charts";
 import { ConfBadge, DeltaBadge, Loading, PageHeader, TextLink, activitySeries } from "@/components/console/common";
 import { TrafficPanel } from "@/components/console/traffic";
+import { OriginBreakdown } from "@/components/console/origin";
 import { Button, ButtonLink, Glass, Panel, Stat } from "@/components/ui/primitives";
 import { useConsole } from "@/lib/console";
 import { ago, n } from "@/lib/format";
@@ -85,6 +86,9 @@ export function Overview() {
               </li>
             ))}
           </ul>
+        </Panel>
+        <Panel className="lg:col-span-2" title="Where attacks come from" sub="Network, country and connection type of each attacker, from public routing data">
+          <OriginBreakdown incidents={c.incidents} />
         </Panel>
       </div>
     </>

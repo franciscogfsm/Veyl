@@ -13,6 +13,7 @@ import (
 	"github.com/franciscogfsm/Veyl/engine/internal/audit"
 	"github.com/franciscogfsm/Veyl/engine/internal/crawlers"
 	"github.com/franciscogfsm/Veyl/engine/internal/detect"
+	"github.com/franciscogfsm/Veyl/engine/internal/ipinfo"
 	"github.com/franciscogfsm/Veyl/engine/internal/mitigate"
 	"github.com/franciscogfsm/Veyl/engine/internal/model"
 	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
@@ -134,8 +135,12 @@ type Engine struct {
 	Store  store.Store
 	// Crawlers verifies search and AI crawlers by published IP ranges. Replaceable (tests, sim).
 	Crawlers *crawlers.Registry
-	Log      *slog.Logger
-	Now      func() time.Time
+	// IPInfo says which network, country and kind (datacenter, VPN, Tor) a source comes from.
+	IPInfo *ipinfo.DB
+	// OnHigh is called once when an incident first reaches high confidence (verified crawlers never do).
+	OnHigh func(model.Incident)
+	Log    *slog.Logger
+	Now    func() time.Time
 
 	mu    sync.RWMutex
 	proj  map[string]*runtime
@@ -153,6 +158,8 @@ func New(opt Options, st store.Store, lg *slog.Logger) *Engine {
 	e.Crawlers = crawlers.New()
 	match := func(ip string) (string, bool) { return e.Crawlers.Match(ip) }
 	e.Detect.SetCrawlers(match)
+	e.IPInfo = ipinfo.New()
+	e.Detect.SetOrigin(e.IPInfo.Lookup)
 	e.Mit = mitigate.New(a)
 	e.Mit.Now = func() time.Time { return e.Now() }
 	e.Mit.IsCrawler = match
@@ -418,6 +425,12 @@ func (e *Engine) process(ctx context.Context, r *runtime, rec store.Project, obs
 	}
 	for i := range changed {
 		inc := changed[i]
+		if e.OnHigh != nil && inc.Confidence == model.ConfHigh && inc.Crawler == "" {
+			// Compare with the stored copy, so a restart never re-announces an incident.
+			if prev, err := e.Store.GetIncident(inc.TenantID, inc.ID); err != nil || prev.Confidence != model.ConfHigh {
+				e.OnHigh(inc)
+			}
+		}
 		if err := e.Store.PutIncident(inc); err != nil {
 			e.Log.Error("persist incident", "err", err)
 		}

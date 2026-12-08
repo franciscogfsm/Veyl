@@ -224,6 +224,14 @@ type Engine struct {
 	cross    map[string]map[string]time.Time // source -> project -> last sensor hit
 	crossOld map[string]map[string]time.Time
 	crawler  func(ip string) (string, bool)
+	origin   func(ip string) *model.Origin
+}
+
+// SetOrigin installs the IP origin lookup (network, country, datacenter/VPN/Tor). Context only.
+func (e *Engine) SetOrigin(f func(ip string) *model.Origin) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.origin = f
 }
 
 // SetCrawlers installs the verified-crawler lookup (published operator IP ranges).
@@ -929,6 +937,9 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 	inc.Confidence = conf
 	if e.crawler != nil {
 		inc.Crawler, _ = e.crawler(src)
+	}
+	if e.origin != nil {
+		inc.Origin = e.origin(src)
 	}
 	if inc.Crawler != "" {
 		// Verified by IP, not by user agent. Crawlers follow links, including spam backlinks to

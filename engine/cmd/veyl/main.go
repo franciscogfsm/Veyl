@@ -19,9 +19,11 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/franciscogfsm/Veyl/engine/internal/alert"
 	"github.com/franciscogfsm/Veyl/engine/internal/api"
 	"github.com/franciscogfsm/Veyl/engine/internal/crypto"
 	"github.com/franciscogfsm/Veyl/engine/internal/engine"
@@ -143,6 +145,10 @@ func serve(simMode bool) error {
 		srv.PublicURL = "https://" + d
 	}
 
+	if err := startAlerts(ctx, eng, srv, st, simMode, lg); err != nil {
+		return err
+	}
+
 	if simMode {
 		stopSim, err := startSim(ctx, eng, srv, st, keys)
 		if err != nil {
@@ -204,6 +210,9 @@ func serve(simMode bool) error {
 			}
 		}()
 	}
+	if !simMode && os.Getenv("VEYL_IP_ORIGIN") != "false" {
+		go refreshIPInfo(ctx, eng, filepath.Join(filepath.Dir(env("VEYL_DB_PATH", "/data/veyl.db")), "ip2asn.tsv.gz"), lg)
+	}
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -218,6 +227,69 @@ func serve(simMode bool) error {
 		saveState(eng, statePath, lg)
 	}
 	return nil
+}
+
+// startAlerts turns on email alerts when a mail server is configured (VEYL_SMTP_*).
+func startAlerts(ctx context.Context, eng *engine.Engine, srv *api.Server, st store.Store, simMode bool, lg *slog.Logger) error {
+	cfg, ok, err := alert.FromEnv()
+	if err != nil {
+		return err
+	}
+	if !ok || simMode {
+		return nil
+	}
+	n := alert.New(cfg.Send)
+	n.Log = lg
+	n.Recipients = srv.AlertRecipients
+	n.AppURL = strings.TrimRight(strings.TrimSpace(strings.Split(srv.AppOrigin, ",")[0]), "/") + "/app"
+	n.ProjectName = func(id string) string {
+		rec, _, _ := eng.Project(id)
+		return rec.Name
+	}
+	eng.OnHigh = n.High
+	applied := eng.Mit.OnApplied
+	eng.Mit.OnApplied = func(m model.Mitigation) {
+		applied(m)
+		if m.Actor == "engine" { // automatic blocks only: a person who clicked Block already knows
+			inc, _ := st.GetIncident(m.TenantID, m.IncidentID)
+			n.Blocked(m, inc)
+		}
+	}
+	srv.Alerts = n
+	go n.Run(ctx)
+	lg.Info("email alerts on", "smtp", cfg.Host, "port", cfg.Port)
+	return nil
+}
+
+// refreshIPInfo keeps the IP origin table current: the cached copy at start, a download when it
+// is a day old, then daily (hourly retries while nothing is loaded), plus the Tor exit list.
+func refreshIPInfo(ctx context.Context, eng *engine.Engine, path string, lg *slog.Logger) {
+	age, err := eng.IPInfo.LoadFile(path)
+	if err == nil {
+		lg.Info("ip origin table loaded from cache", "ranges", eng.IPInfo.Len(), "age", age.Round(time.Minute).String())
+	}
+	for {
+		wait := 24 * time.Hour
+		if err != nil || age > 20*time.Hour {
+			if err = eng.IPInfo.Refresh(ctx, nil, path); err != nil {
+				lg.Warn("ip origin table", "err", err)
+				if eng.IPInfo.Len() == 0 {
+					wait = time.Hour
+				}
+			} else {
+				lg.Info("ip origin table updated", "ranges", eng.IPInfo.Len())
+			}
+		}
+		if terr := eng.IPInfo.RefreshTor(ctx, nil); terr != nil {
+			lg.Warn("tor exit list", "err", terr)
+		}
+		age = 24 * time.Hour // from now on, refresh every cycle
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
 }
 
 // saveState writes the detector's in-memory evidence atomically (temp file + rename).

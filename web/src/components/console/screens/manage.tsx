@@ -1,6 +1,7 @@
 "use client";
 
 import { AISettings } from "@/components/console/assistant";
+import { AlertSettings } from "@/components/console/alerts";
 import { DrainCard } from "@/components/console/drain";
 import { Check, CircleAlert, FileClock, Plus, ShieldCheck } from "@/components/brand/icons";
 import Link from "next/link";
@@ -184,6 +185,7 @@ export function SettingsScreen() {
         </div>
         <div className="grid gap-4">
         <AISettings />
+        <AlertSettings />
         <Panel title="Allowlist" sub="IPs and CIDR ranges for authorized scanners, monitors and partners. Never proposed for mitigation, and excluded from guards.">
           <AllowlistEditor key={initial} initial={initial} />
         </Panel>

@@ -1,6 +1,7 @@
 package internal_test
 
 import (
+	"context"
 	"fmt"
 	"github.com/franciscogfsm/Veyl/engine/internal/crawlers"
 	"slices"
@@ -9,8 +10,10 @@ import (
 	"time"
 
 	"github.com/franciscogfsm/Veyl/engine/internal/audit"
+	"github.com/franciscogfsm/Veyl/engine/internal/bench"
 	"github.com/franciscogfsm/Veyl/engine/internal/crypto"
 	"github.com/franciscogfsm/Veyl/engine/internal/detect"
+	"github.com/franciscogfsm/Veyl/engine/internal/engine"
 	"github.com/franciscogfsm/Veyl/engine/internal/model"
 	"github.com/franciscogfsm/Veyl/engine/internal/sensor"
 	"github.com/franciscogfsm/Veyl/engine/internal/telemetry"
@@ -230,4 +233,41 @@ func TestForgetIncident(t *testing.T) {
 			t.Fatal("forgotten evidence came back")
 		}
 	}
+}
+
+// Alerts fire once per incident, when it first reaches high, and origins reach every incident.
+func TestOnHighOnceAndOrigin(t *testing.T) {
+	highs := map[string]int{}
+	cfg := bench.DefaultConfig()
+	cfg.Setup = func(e *engine.Engine) {
+		e.OnHigh = func(i model.Incident) { highs[i.ID]++ }
+		e.Detect.SetOrigin(func(ip string) *model.Origin {
+			return &model.Origin{Org: "Test Net", Country: "PT", Network: "datacenter"}
+		})
+	}
+	res, _, err := bench.Run(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := 0
+	for _, i := range res.Incidents {
+		if i.Origin == nil || i.Origin.Org != "Test Net" {
+			t.Fatalf("incident %s has no origin", i.ID)
+		}
+		if i.Confidence == model.ConfHigh && i.Crawler == "" {
+			want++
+			if highs[i.ID] != 1 {
+				t.Errorf("incident %s announced %d times", i.ID, highs[i.ID])
+			}
+		} else if highs[i.ID] != 0 && i.Confidence != model.ConfHigh {
+			// fell back below high after being announced: allowed, still once
+			if highs[i.ID] > 1 {
+				t.Errorf("incident %s announced %d times", i.ID, highs[i.ID])
+			}
+		}
+	}
+	if want == 0 || len(highs) < want {
+		t.Fatalf("high incidents %d, announced %d", want, len(highs))
+	}
+	t.Logf("%d high incidents, %d announcements", want, len(highs))
 }

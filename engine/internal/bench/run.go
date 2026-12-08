@@ -22,6 +22,7 @@ import (
 )
 
 type Config struct {
+	Setup         func(*engine.Engine) // optional: hooks installed before the run (tests)
 	Seed          uint64
 	Minutes       int
 	Mode          model.Mode
@@ -123,6 +124,9 @@ func Run(ctx context.Context, cfg Config) (*Result, *engine.Engine, error) {
 	rec := store.Project{ID: ProjectID, TenantID: "tnt_demo", ProviderProjectID: ProjectID, Name: "acme-storefront",
 		Plan: plan, Mode: model.ModeShadow, Allowlist: cfg.Allowlist, CreatedAt: start}
 	eng.AddProject(rec, read, write)
+	if cfg.Setup != nil {
+		cfg.Setup(eng)
+	}
 	if cfg.Sensors {
 		var err error
 		for range 5 { // the operator retries a setup step that hit a simulated outage

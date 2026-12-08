@@ -173,6 +173,15 @@ const (
 	LabelUncertain  Label = "uncertain"
 )
 
+// Origin is where a source IP comes from, from public routing data. Context for the analyst:
+// it never changes confidence or a mitigation.
+type Origin struct {
+	ASN     uint32 `json:"asn,omitempty"`
+	Org     string `json:"org,omitempty"`     // network operator, e.g. "DigitalOcean, LLC"
+	Country string `json:"country,omitempty"` // ISO code of the country the network is registered in
+	Network string `json:"network,omitempty"` // datacenter | vpn | tor; empty when not known to be either
+}
+
 // Incident is a correlated, deduplicated detection for one source on one project.
 type Incident struct {
 	ID           string            `json:"id"`
@@ -180,6 +189,7 @@ type Incident struct {
 	ProjectID    string            `json:"projectId"`
 	Source       string            `json:"source"`
 	Crawler      string            `json:"crawler,omitempty"` // verified crawler operator (published IP ranges)
+	Origin       *Origin           `json:"origin,omitempty"`  // network the source IP belongs to; context only
 	CampaignID   string            `json:"campaignId,omitempty"`
 	FirstSeen    time.Time         `json:"firstSeen"`
 	LastSeen     time.Time         `json:"lastSeen"`

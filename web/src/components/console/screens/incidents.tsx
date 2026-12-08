@@ -2,6 +2,8 @@
 
 import { IncidentStory } from "@/components/console/assistant";
 import { RequestsPanel } from "@/components/console/requests";
+import { OriginInline, OriginPanel } from "@/components/console/origin";
+import { AttackerDossier } from "@/components/console/dossier";
 import { ConfirmButton } from "@/components/console/screens/respond";
 import { ArrowLeft, Flame, Play, Search } from "@/components/brand/icons";
 import Link from "next/link";
@@ -109,6 +111,7 @@ export function Incidents() {
                       {i.crawler && <Badge tone="muted" className="ml-2">verified {i.crawler}</Badge>}
                       {i.signals?.some((s) => s.id === "trap") && <Badge tone="high" className="ml-2">took the bait</Badge>}
                       {i.actor && <Badge tone="outline" className="ml-2 font-sans">{i.actor.name} · {i.actor.match}%</Badge>}
+                      <OriginInline origin={i.origin} className="mt-1 flex max-w-[260px]" />
                     </td>
                     <td className="max-w-[360px] px-3 py-3">
                       <p className="truncate text-fg-2">{i.summary}</p>
@@ -234,6 +237,8 @@ export function Evidence({ id }: { id: string }) {
           <p className="mt-1 text-[12px] text-fg-3">Replayed through the detector with each request added. Not a guess.</p>
         </section>
       )}
+      <OriginPanel inc={inc} />
+      <AttackerDossier inc={inc} />
       <div className="grid gap-x-6 gap-y-3 border-y border-line py-3 sm:grid-cols-2 xl:grid-cols-4">
         <section>
           <h2 className="text-[12px] text-fg-3">Detection score</h2>

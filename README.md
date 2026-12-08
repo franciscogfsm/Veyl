@@ -284,6 +284,8 @@ Disconnecting removes every `veyl:*` rule and the Veyl Log Drain, and revokes th
 | `VEYL_DB_PATH`, `VEYL_BACKUP_DIR`, `VEYL_BACKUP_EVERY`, `VEYL_BACKUP_KEEP` | SQLite location and snapshot schedule (Compose sets sensible defaults) |
 | `VEYL_VERCEL_{READ,WRITE}_CLIENT_{ID,SECRET}`, `VEYL_OAUTH_REDIRECT_URL` | Sign in with Vercel (two apps: read-only and read-write) |
 | `VEYL_APP_ORIGIN` | Dashboard origin(s), comma-separated (CORS, OAuth return) |
+| `VEYL_SMTP_HOST`, `VEYL_SMTP_PORT`, `VEYL_SMTP_USER`, `VEYL_SMTP_PASS`, `VEYL_ALERT_FROM` | Optional email alerts. Any SMTP provider; STARTTLS or port 465 required off localhost. Recipients are set per account in Settings |
+| `VEYL_IP_ORIGIN` | `false` turns off attacker origin (network, country, datacenter/VPN/Tor). On by default: a public-domain table from iptoasn.com plus the Tor exit list, refreshed daily, looked up locally |
 | `NEXT_PUBLIC_VEYL_API_URL` | Dashboard build-time config: the engine's HTTPS URL |
 | `NEXT_PUBLIC_SITE_URL` | Public dashboard URL for canonical links, the sitemap and social cards |
 

@@ -9,6 +9,7 @@ import { Flame } from "@/components/brand/icons";
 import { useConsole } from "@/lib/console";
 import { n } from "@/lib/format";
 import { go } from "@/components/console/shell";
+import { CountryChip, OriginInline } from "@/components/console/origin";
 import type { Incident } from "@/lib/types";
 
 type Technique = { id: string; name: string; plain: string };
@@ -152,7 +153,7 @@ export function KillChain() {
                 {shown.slice(0, 40).map(({ i, hit, depth }) => (
                   <li key={i.id}>
                     <Link href={`${c.base}/incidents/${i.id}`} className="flex items-center gap-3 py-2.5 hover:bg-accent-soft">
-                      <span className="w-[132px] shrink-0 truncate font-mono text-[12px]">{i.source}</span>
+                      <span className="flex w-[150px] shrink-0 items-center gap-1.5 truncate font-mono text-[12px]">{i.origin?.country && <CountryChip cc={i.origin.country} />}{i.source}</span>
                       <span className="flex flex-1 items-center gap-1" aria-label={`Reached ${STAGES[depth].name}`}>
                         {STAGES.map((s, si) => (
                           <span
@@ -301,7 +302,7 @@ function AttackMap({ rows, stages, focus, setFocus, base }: { rows: Row[]; stage
       <div className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-4 py-2 text-[12px] text-fg-3" aria-live="polite">
         {hover ? (
           <span className="text-fg-2">
-            <span className="font-mono text-fg">{hover.i.source}</span> reached <b className="font-medium text-fg">{STAGES[hover.depth].name}</b>:{" "}
+            <span className="font-mono text-fg">{hover.i.source}</span>{hover.i.origin && <OriginInline origin={hover.i.origin} className="mx-1.5 align-middle" />} reached <b className="font-medium text-fg">{STAGES[hover.depth].name}</b>:{" "}
             {[...new Set(STAGES.flatMap((s, si) => hover.hit[si].map((k) => s.techniques[k].plain)))].join(" → ")}
           </span>
         ) : (

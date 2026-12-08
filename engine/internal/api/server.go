@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/franciscogfsm/Veyl/engine/internal/ai"
+	"github.com/franciscogfsm/Veyl/engine/internal/alert"
 	"github.com/franciscogfsm/Veyl/engine/internal/audit"
 	"github.com/franciscogfsm/Veyl/engine/internal/crypto"
 	"github.com/franciscogfsm/Veyl/engine/internal/delta"
@@ -47,7 +48,8 @@ type Server struct {
 	PublicURL   string // https://<api domain>; Log Drains deliver here. Empty: the request's host
 	VercelAPI   string // override for sim mode
 	VercelHTTP  *http.Client
-	AI          *ai.Client // OpenRouter; nil uses the public endpoint
+	AI          *ai.Client      // OpenRouter; nil uses the public endpoint
+	Alerts      *alert.Notifier // nil when no mail server is configured
 	Log         *slog.Logger
 
 	memMu    sync.Mutex
@@ -132,6 +134,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/ai", auth(s.setAI))
 	mux.HandleFunc("DELETE /api/v1/ai", auth(s.deleteAI))
 	mux.HandleFunc("POST /api/v1/ai/ask", auth(s.askAI))
+	mux.HandleFunc("GET /api/v1/alerts", auth(s.alertSettings))
+	mux.HandleFunc("PUT /api/v1/alerts", auth(s.setAlerts))
+	mux.HandleFunc("DELETE /api/v1/alerts", auth(s.deleteAlerts))
+	mux.HandleFunc("POST /api/v1/alerts/test", auth(s.testAlert))
 	mux.HandleFunc("GET /api/v1/delta", auth(s.delta))
 	mux.HandleFunc("GET /api/v1/mitigations", auth(s.listMitigations))
 	mux.HandleFunc("POST /api/v1/mitigations/{id}/{action}", auth(s.mitigationAction))
@@ -795,7 +801,7 @@ func (s *Server) listConnections(w http.ResponseWriter, r *http.Request, p princ
 	}
 	out := []connectionView{}
 	for _, c := range cs {
-		if c.Provider == aiProvider {
+		if c.Provider == aiProvider || c.Provider == alertProvider {
 			continue
 		}
 		v := viewConn(c)

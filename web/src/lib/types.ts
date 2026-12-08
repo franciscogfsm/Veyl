@@ -44,6 +44,7 @@ export interface RequestSample {
   method: string;
   path: string;
   status?: number;
+  bytes?: number; // response size, when the drain reports it
   userAgent?: string;
   ja4?: string;
   family?: string;
@@ -96,12 +97,21 @@ export interface ShadowDecision {
   additional: boolean;
 }
 
+/** Where a source IP comes from, from public routing data. Context only: never affects blocking. */
+export interface Origin {
+  asn?: number;
+  org?: string; // network operator
+  country?: string; // ISO code of the country the network is registered in
+  network?: "datacenter" | "vpn" | "tor";
+}
+
 export interface Incident {
   id: string;
   tenantId: string;
   projectId: string;
   source: string;
   crawler?: string; // verified crawler operator (published IP ranges); never mitigated
+  origin?: Origin;
   campaignId?: string;
   firstSeen: string;
   lastSeen: string;
