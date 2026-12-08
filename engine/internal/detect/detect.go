@@ -577,6 +577,16 @@ func (e *Engine) evaluate(projectID string, p *projectState, src string, s *sour
 			Why:         "Password guessing and credential stuffing scripts submit logins at a regular pace. People who mistype fail a few times, at irregular moments.",
 			Uncertainty: "A shared IP with many users failing at once, or a misconfigured client retrying a login, can look similar. Never blocked on this alone.",
 		})
+		// 20+ refusals under 2 s apart is a script trying passwords: no person types that fast, and a
+		// client stuck on an old password retries every 30 s or more. This one alone reaches high.
+		if gap := medianGap(fails); len(fails) >= 20 && gap <= 2*time.Second {
+			sigs = append(sigs, model.Signal{
+				ID: "password_spray", Class: "behaviour", Weight: 20,
+				Observed:    fmt.Sprintf("%d refused logins a median %s apart.", len(fails), gap.Round(100*time.Millisecond)),
+				Why:         "Nobody mistypes a password every second or two, twenty times over. This is a script working through a password list.",
+				Uncertainty: "A broken client retrying a login with no backoff looks the same. Allowlist it, and fix its retry loop.",
+			})
+		}
 	}
 	if fam["auth_failure"] >= 100 && fam["admin_probe"] >= 3 {
 		sigs = append(sigs, model.Signal{
@@ -1138,6 +1148,8 @@ func scoreOf(sigs []model.Signal) (float64, model.Confidence) {
 	case total >= 60 && classes["content"] && hasAny(sigs, "repetition", "auth_bypass", "trap"): // repeated precise probing, payloads refused again and again, or probing after taking the bait
 		return total, model.ConfHigh
 	case total >= 60 && hasSignal(sigs, "returning"): // a recent high-confidence attacker back for more
+		return total, model.ConfHigh
+	case total >= 60 && hasSignal(sigs, "password_spray"): // logins refused faster than anyone can type
 		return total, model.ConfHigh
 	case total >= 35 && hasSignal(sigs, "trap"):
 		return total, model.ConfMedium

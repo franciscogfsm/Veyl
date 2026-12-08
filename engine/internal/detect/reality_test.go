@@ -1005,7 +1005,7 @@ func TestReality(t *testing.T) {
 		}
 	}
 	// Exploit sprays are blocked when correlated with other sources; alone they are flagged for review.
-	for _, k := range []string{"nextjs_hunter", "trap_reader", "credential_stuffing", "password_spray", "cve_spray", "log4shell_spray"} { // flagged for review; credential stuffing is never blocked on its own
+	for _, k := range []string{"nextjs_hunter", "trap_reader", "credential_stuffing", "password_spray", "cve_spray", "log4shell_spray"} { // flagged for review; slow credential stuffing is never blocked on its own
 		if a := by[k]; a.high+a.med < a.units {
 			t.Errorf("%s: detected %d of %d", k, a.high+a.med, a.units)
 		}

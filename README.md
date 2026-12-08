@@ -129,7 +129,7 @@ The same 167,662 modeled requests (2,839 normal visitors, 997 attackers includin
 | | Attackers stopped | Attack requests stopped | Normal visitors treated as attackers | Sits in front of your site |
 |---|---:|---:|---:|:---:|
 | **Veyl + recommended guards** | **93%** | **67%** | **0** | **No** |
-| Veyl, out of the box | 79% | 63% | 0 | No |
+| Veyl, out of the box | 82% | 64% | 0 | No |
 | OWASP CRS, paranoia 1 | 83% | 56% | 376 (13%) | Yes (proxy) |
 | OWASP CRS, paranoia 2 | 84% | 58% | 910 (32%) | Yes (proxy) |
 | CrowdSec | 27% | 57% | 0 | No |

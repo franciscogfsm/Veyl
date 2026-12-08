@@ -176,3 +176,31 @@ func TestOutlook(t *testing.T) {
 		t.Fatal("unknown source must have no outlook")
 	}
 }
+
+// A login spray at about one a second is blocked; a client retrying an old password every 30 s,
+// and a person mistyping a few times, are not.
+func TestPasswordSpray(t *testing.T) {
+	run := func(n int, gap time.Duration) model.Incident {
+		e := New(DefaultConfig())
+		var o []model.Observation
+		for i := range n {
+			at := t0.Add(time.Duration(i) * gap)
+			o = append(o, model.Observation{ProjectID: "p", Source: "198.51.100.40", Kind: model.KindSensor, Family: "auth_failure",
+				Outcome: model.OutcomeAllowed, Count: 1, Start: at, End: at, Method: "POST", Path: "/api/auth/callback/credentials", Status: 401})
+		}
+		var inc model.Incident
+		for _, i := range e.Process("t", "p", o, t0.Add(time.Duration(n)*gap+time.Second)) {
+			inc = i
+		}
+		return inc
+	}
+	if inc := run(25, time.Second); inc.Confidence != model.ConfHigh || !inc.Recommend {
+		t.Fatalf("spray at 1/s = %s recommend=%v", inc.Confidence, inc.Recommend)
+	}
+	if inc := run(19, time.Second); inc.Confidence == model.ConfHigh {
+		t.Fatal("under 20 refusals must not block")
+	}
+	if inc := run(80, 30*time.Second); inc.Confidence == model.ConfHigh {
+		t.Fatal("a client retrying every 30 s must not block")
+	}
+}
