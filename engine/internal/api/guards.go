@@ -16,6 +16,7 @@ type GuardEvidence struct {
 	Sources      int    `json:"sources"`      // sources that matched the log-only sensor
 	Corroborated int    `json:"corroborated"` // of those, with medium+ confidence from other evidence too
 	Legitimate   int    `json:"legitimate"`   // labelled legitimate by a reviewer
+	Escaped      int    `json:"escaped"`      // high sources that sent their last request before Veyl decided: only this guard, inline, stops them
 	Active       string `json:"active"`       // current guard duration, "" if none
 	Recommend    bool   `json:"recommend"`
 	Reason       string `json:"reason"`
@@ -49,6 +50,8 @@ func (s *Server) guards(w http.ResponseWriter, r *http.Request, p principal) {
 			}
 			if i.Label == model.LabelLegitimate {
 				ev.Legitimate++
+			} else if i.Confidence == model.ConfHigh && i.Shadow != nil && i.Shadow.AllowedAfter == 0 {
+				ev.Escaped++
 			}
 		}
 		switch {

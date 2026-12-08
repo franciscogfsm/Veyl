@@ -250,6 +250,7 @@ export interface GuardEvidence {
   sources: number;
   corroborated: number;
   legitimate: number;
+  escaped: number;
   active: string;
   recommend: boolean;
   reason: string;

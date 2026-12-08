@@ -270,6 +270,7 @@ export function Policies() {
                 </div>
                 {g.description && <p className="mt-1 text-[12.5px] leading-relaxed text-fg-2"><span className="font-medium text-fg">Blocks: </span>{g.description}</p>}
                 <p className="mt-1 text-[12px] text-fg-3">{g.sources} matching sources · {g.corroborated} corroborated · {g.legitimate} labelled legitimate</p>
+                {g.escaped > 0 && !g.active && <p className="mt-1 text-[12px] font-medium text-ember">{g.escaped} got away: finished before Veyl could block {g.escaped === 1 ? "it" : "them"}. This guard would have denied the request itself.</p>}
                 <p className="mt-1 text-[12px] leading-relaxed text-fg-2">{g.reason}</p>
                 <div className="mt-2.5">
                   {g.active ? (

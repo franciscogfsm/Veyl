@@ -125,11 +125,12 @@ function DemoProvider({ base, children }: { base: string; children: ReactNode })
         const hit = incidents.filter((i) => (i.families[f.id] ?? 0) > 0);
         const corroborated = hit.filter((i) => (i.confidence === "medium" || i.confidence === "high") && i.signals.length > 1).length;
         const legitimate = hit.filter((i) => i.label === "legitimate").length;
+        const escaped = hit.filter((i) => i.label !== "legitimate" && i.confidence === "high" && i.shadow?.allowedAfter === 0).length;
         const active = guardsOn[f.id] ?? "";
         const safe = f.id !== "exploit_payload"; // mirrors engine: only lookalike families need evidence
         const recommend = !active && legitimate === 0 && (safe || (hit.length >= 3 && corroborated / hit.length >= 0.6));
         return {
-          family: f.id, title: f.title, description: f.description, sources: hit.length, corroborated, legitimate, active, recommend,
+          family: f.id, title: f.title, description: f.description, sources: hit.length, corroborated, legitimate, escaped, active, recommend,
           reason: active ? "Guard active. Vercel enforces it natively; blocks expire without Veyl." : recommend && safe ? "Safe to enable now: no browser or real visitor ever sends these requests, so no evidence is needed. It denies the request only." : recommend ?"Every matching source looked malicious on independent evidence, and none was labelled legitimate." : legitimate ? "A reviewer labelled a matching source legitimate." : "Not enough corroborated Shadow Mode evidence yet.",
         };
       });
