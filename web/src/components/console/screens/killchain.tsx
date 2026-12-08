@@ -233,7 +233,16 @@ function AttackMap({ rows, stages, focus, setFocus, base }: { rows: Row[]; stage
       <div ref={box} className="overflow-x-auto contain-[inline-size]">
         <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" role="img" aria-label={`Attack map: ${STAGES.map((s, si) => `${s.name} ${stages[si].reached}`).join(", ")}`}>
           <defs>
-            <filter id="kc-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7" /></filter>
+            {/* Per-stage soft sphere: lighter top-left, deeper toward the edge, tint scales with heat. */}
+            {stages.map((st, si) => {
+              const t = Math.round(12 + (st.reached / max) * 30);
+              return (
+                <radialGradient key={si} id={`kc-n${si}`} cx="35%" cy="30%" r="80%">
+                  <stop offset="0%" style={{ stopColor: `color-mix(in oklab, var(--data-high) ${Math.round(t * 0.35)}%, ${SURFACE})` }} />
+                  <stop offset="100%" style={{ stopColor: `color-mix(in oklab, var(--data-high) ${t}%, ${SURFACE})` }} />
+                </radialGradient>
+              );
+            })}
           </defs>
 
           <line x1={X0} x2={XS[XS.length - 1]} y1={CY} y2={CY} style={{ stroke: "var(--line-2)" }} strokeDasharray="2 6" />
@@ -285,19 +294,26 @@ function AttackMap({ rows, stages, focus, setFocus, base }: { rows: Row[]; stage
                 className="cursor-pointer outline-none"
               >
                 {st.reached > 0 && (
-                  <motion.circle cx={XS[si]} cy={CY} r={r + 4} filter="url(#kc-glow)" style={{ fill: "var(--data-high)" }}
-                    initial={{ opacity: 0 }} animate={{ opacity: 0.12 + heat * 0.35 }} transition={{ delay: 0.3 + si * 0.15, duration: 0.8 }} />
+                  <motion.circle cx={XS[si]} cy={CY} r={r + 5} fill="none" style={{ stroke: "var(--data-high)" }} strokeWidth={1}
+                    initial={{ opacity: 0 }} animate={{ opacity: 0.12 + heat * 0.18 }} transition={{ delay: 0.3 + si * 0.15, duration: 0.8 }} />
+                )}
+                {/* Pulse only where attackers actually got past the firewall. */}
+                {st.through > 0 && !reduce && (
+                  <circle cx={XS[si]} cy={CY} r={r} fill="none" style={{ stroke: "var(--data-high)" }} strokeWidth={1.5} className="pointer-events-none">
+                    <animate attributeName="r" values={`${r};${r + 12}`} dur="2.4s" repeatCount="indefinite" />
+                    <animate attributeName="opacity" values="0.5;0" dur="2.4s" repeatCount="indefinite" />
+                  </circle>
                 )}
                 <motion.circle
                   cx={XS[si]} cy={CY} r={r}
                   style={{
-                    fill: st.reached ? `color-mix(in oklab, var(--data-high) ${Math.round(18 + heat * 50)}%, ${SURFACE})` : SURFACE,
-                    stroke: active ? "var(--fg)" : st.reached ? "var(--data-high)" : "var(--line-2)",
+                    fill: st.reached ? `url(#kc-n${si})` : SURFACE,
+                    stroke: active ? "var(--fg)" : st.reached ? "color-mix(in oklab, var(--data-high) 55%, transparent)" : "var(--line-2)",
                   }}
-                  strokeWidth={active ? 2.5 : 1.25}
+                  strokeWidth={active ? 2 : 1}
                   initial={reduce ? false : { scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.2 + si * 0.15, type: "spring", stiffness: 220, damping: 18 }}
                 />
-                <text x={XS[si]} y={CY} dominantBaseline="central" textAnchor="middle" className={cx("tabular pointer-events-none font-semibold", st.reached ? "fill-fg text-[14px]" : "fill-fg-3 text-[11px]")}>{n(st.reached)}</text>
+                <text x={XS[si]} y={CY} dominantBaseline="central" textAnchor="middle" className={cx("tabular pointer-events-none font-semibold", st.reached ? "fill-fg text-[15px]" : "fill-fg-3 text-[11px]")}>{n(st.reached)}</text>
                 <text x={XS[si]} y={16} textAnchor="middle" className="fill-fg-3 font-mono text-[9.5px] tracking-[0.08em]">STAGE {si + 1} · {s.tactic}</text>
                 <text x={XS[si]} y={36} textAnchor="middle" className="fill-fg text-[13.5px] font-semibold">{s.name}</text>
                 <text x={XS[si]} y={53} textAnchor="middle" className="fill-fg-3 text-[11.5px]">{s.plain}</text>
