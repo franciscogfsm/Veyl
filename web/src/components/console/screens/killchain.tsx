@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ConfBadge, Loading, PageHeader } from "@/components/console/common";
 import { Badge, Empty, Panel, cx } from "@/components/ui/primitives";
 import { Flame } from "@/components/brand/icons";
@@ -182,24 +182,26 @@ export function KillChain() {
 type Row = { i: Incident; hit: string[][]; depth: number };
 type StageStat = { reached: number; through: number };
 
-// Map geometry, in viewBox units.
-const W = 1000, TOP = 84, X0 = 70, XS = [270, 480, 690, 900], MAX_LINES = 60;
+// Map geometry, in CSS pixels: drawn 1:1 at the container's width so text never scales up.
+const TOP = 70, PAD = 84, MIN_W = 720, MAX_LINES = 60;
 const SURFACE = "var(--workspace-surface, var(--bg))";
+/** x of Internet, then each stage, evenly across the width. */
+const columns = (W: number) => [0, 1, 2, 3, 4].map((i) => PAD + ((W - 2 * PAD) * i) / 4);
 
-export const nodeR = (reached: number, max: number) => (reached ? 18 + 22 * Math.sqrt(reached / Math.max(1, max)) : 10);
+export const nodeR = (reached: number, max: number) => (reached ? 15 + 13 * Math.sqrt(reached / Math.max(1, max)) : 10);
 
 /** One smooth path per attacker: Internet, then every stage up to its deepest. Hit stages pull the line into the node; skipped ones route around it. */
-export const laneGap = (total: number) => Math.min(10, 84 / Math.max(1, Math.ceil(total / 2)));
+export const laneGap = (total: number) => Math.min(8, 64 / Math.max(1, Math.ceil(total / 2)));
 
 /** Half-height the lines need around the backbone, so the map is only as tall as its content. */
-export const spread = (total: number, radii: number[]) => Math.max(...radii, 16) + 24 + Math.max(0, Math.ceil(total / 2) - 1) * laneGap(total);
+export const spread = (total: number, radii: number[]) => Math.max(...radii, 12) + 16 + Math.max(0, Math.ceil(total / 2) - 1) * laneGap(total);
 
-export function attackPath(hit: string[][], depth: number, k: number, total: number, radii: number[], CY: number) {
+export function attackPath(hit: string[][], depth: number, k: number, total: number, radii: number[], CY: number, xs: number[]) {
   const side = k % 2 ? 1 : -1, level = Math.floor(k / 2);
   const gap = laneGap(total);
-  const inNode = (r: number) => CY + side * Math.min(level * 1.6, r * 0.55);
-  const pts: [number, number][] = [[X0, inNode(16)]];
-  for (let s = 0; s <= depth; s++) pts.push([XS[s], hit[s].length ? inNode(radii[s]) : CY + side * (radii[s] + 14 + level * gap)]);
+  const inNode = (r: number) => CY + side * Math.min(level * 1.4, r * 0.55);
+  const pts: [number, number][] = [[xs[0], inNode(12)]];
+  for (let s = 0; s <= depth; s++) pts.push([xs[s + 1], hit[s].length ? inNode(radii[s]) : CY + side * (radii[s] + 10 + level * gap)]);
   let d = `M${pts[0][0]},${pts[0][1].toFixed(1)}`;
   for (let j = 1; j < pts.length; j++) {
     const [x0, y0] = pts[j - 1], [x1, y1] = pts[j], mx = (x0 + x1) / 2;
@@ -211,19 +213,27 @@ export function attackPath(hit: string[][], depth: number, k: number, total: num
 function AttackMap({ rows, stages, focus, setFocus, base }: { rows: Row[]; stages: StageStat[]; focus: number | null; setFocus: (f: number | null) => void; base: string }) {
   const reduce = useReducedMotion();
   const [hover, setHover] = useState<Row | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(1000);
+  useEffect(() => {
+    const ro = new ResizeObserver(([e]) => setW(Math.max(MIN_W, Math.round(e.contentRect.width))));
+    ro.observe(box.current!);
+    return () => ro.disconnect();
+  }, []);
+  const xs = columns(W), X0 = xs[0], XS = xs.slice(1);
   const max = Math.max(1, ...stages.map((s) => s.reached));
   const radii = stages.map((s) => nodeR(s.reached, max));
   const lines = rows.slice(0, MAX_LINES);
-  const ext = spread(lines.length, radii), CY = TOP + ext, H = CY + ext + 36;
+  const ext = spread(lines.length, radii), CY = TOP + ext, H = CY + ext + 30;
   const dim = (r: Row) => (hover ? hover !== r : focus !== null && !r.hit[focus].length);
   const pick = (si: number) => setFocus(focus === si ? null : si);
 
   return (
     <div className="w-full min-w-0 rounded-[14px] ring-1 ring-line-2" style={{ background: "radial-gradient(ellipse at 60% 50%, color-mix(in oklab, var(--data-high) 7%, transparent), transparent 70%)" }}>
-      <div className="overflow-x-auto contain-[inline-size]">
-        <svg viewBox={`0 0 ${W} ${H}`} className="block w-full min-w-180" role="img" aria-label={`Attack map: ${STAGES.map((s, si) => `${s.name} ${stages[si].reached}`).join(", ")}`}>
+      <div ref={box} className="overflow-x-auto contain-[inline-size]">
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" role="img" aria-label={`Attack map: ${STAGES.map((s, si) => `${s.name} ${stages[si].reached}`).join(", ")}`}>
           <defs>
-            <filter id="kc-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="10" /></filter>
+            <filter id="kc-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7" /></filter>
           </defs>
 
           <line x1={X0} x2={XS[XS.length - 1]} y1={CY} y2={CY} style={{ stroke: "var(--line-2)" }} strokeDasharray="2 6" />
@@ -231,7 +241,7 @@ function AttackMap({ rows, stages, focus, setFocus, base }: { rows: Row[]; stage
           {/* One line per attacker */}
           <g fill="none" strokeLinecap="round">
             {lines.map((r, k) => {
-              const d = attackPath(r.hit, r.depth, k, lines.length, radii, CY);
+              const d = attackPath(r.hit, r.depth, k, lines.length, radii, CY, xs);
               const through = !STOPPED.has(r.i.delta);
               const color = through ? "var(--data-high)" : "var(--data-veyl)";
               const faded = dim(r);
@@ -256,10 +266,10 @@ function AttackMap({ rows, stages, focus, setFocus, base }: { rows: Row[]; stage
             })}
           </g>
 
-          <circle cx={X0} cy={CY} r={16} style={{ fill: SURFACE, stroke: "var(--fg-3)" }} strokeWidth={1.5} />
-          <circle cx={X0} cy={CY} r={4} style={{ fill: "var(--fg-3)" }} />
-          <text x={X0} y={44} textAnchor="middle" className="fill-fg text-[15px] font-semibold">Internet</text>
-          <text x={X0} y={62} textAnchor="middle" className="fill-fg-3 text-[12px]">{n(rows.length)} attacker{rows.length === 1 ? "" : "s"}</text>
+          <circle cx={X0} cy={CY} r={12} style={{ fill: SURFACE, stroke: "var(--fg-3)" }} strokeWidth={1.5} />
+          <circle cx={X0} cy={CY} r={3.5} style={{ fill: "var(--fg-3)" }} />
+          <text x={X0} y={36} textAnchor="middle" className="fill-fg text-[13.5px] font-semibold">Internet</text>
+          <text x={X0} y={53} textAnchor="middle" className="fill-fg-3 text-[11.5px]">{n(rows.length)} attacker{rows.length === 1 ? "" : "s"}</text>
 
           {STAGES.map((s, si) => {
             const st = stages[si], r = radii[si], heat = st.reached / max, active = focus === si;
@@ -275,8 +285,8 @@ function AttackMap({ rows, stages, focus, setFocus, base }: { rows: Row[]; stage
                 className="cursor-pointer outline-none"
               >
                 {st.reached > 0 && (
-                  <motion.circle cx={XS[si]} cy={CY} r={r + 6} filter="url(#kc-glow)" style={{ fill: "var(--data-high)" }}
-                    initial={{ opacity: 0 }} animate={{ opacity: 0.15 + heat * 0.45 }} transition={{ delay: 0.3 + si * 0.15, duration: 0.8 }} />
+                  <motion.circle cx={XS[si]} cy={CY} r={r + 4} filter="url(#kc-glow)" style={{ fill: "var(--data-high)" }}
+                    initial={{ opacity: 0 }} animate={{ opacity: 0.12 + heat * 0.35 }} transition={{ delay: 0.3 + si * 0.15, duration: 0.8 }} />
                 )}
                 <motion.circle
                   cx={XS[si]} cy={CY} r={r}
@@ -284,14 +294,14 @@ function AttackMap({ rows, stages, focus, setFocus, base }: { rows: Row[]; stage
                     fill: st.reached ? `color-mix(in oklab, var(--data-high) ${Math.round(18 + heat * 50)}%, ${SURFACE})` : SURFACE,
                     stroke: active ? "var(--fg)" : st.reached ? "var(--data-high)" : "var(--line-2)",
                   }}
-                  strokeWidth={active ? 3 : 1.5}
+                  strokeWidth={active ? 2.5 : 1.25}
                   initial={reduce ? false : { scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.2 + si * 0.15, type: "spring", stiffness: 220, damping: 18 }}
                 />
-                <text x={XS[si]} y={CY + 6} textAnchor="middle" className={cx("tabular pointer-events-none text-[17px] font-semibold", st.reached ? "fill-fg" : "fill-fg-3")}>{n(st.reached)}</text>
-                <text x={XS[si]} y={24} textAnchor="middle" className="fill-fg-3 font-mono text-[10.5px] tracking-[0.06em]">STAGE {si + 1} · {s.tactic}</text>
-                <text x={XS[si]} y={44} textAnchor="middle" className="fill-fg text-[15px] font-semibold">{s.name}</text>
-                <text x={XS[si]} y={62} textAnchor="middle" className="fill-fg-3 text-[12px]">{s.plain}</text>
-                <text x={XS[si]} y={H - 16} textAnchor="middle" className="text-[12px]" style={{ fill: !st.reached ? "var(--fg-3)" : st.through ? "var(--data-high)" : "var(--data-veyl)" }}>
+                <text x={XS[si]} y={CY} dominantBaseline="central" textAnchor="middle" className={cx("tabular pointer-events-none font-semibold", st.reached ? "fill-fg text-[14px]" : "fill-fg-3 text-[11px]")}>{n(st.reached)}</text>
+                <text x={XS[si]} y={16} textAnchor="middle" className="fill-fg-3 font-mono text-[9.5px] tracking-[0.08em]">STAGE {si + 1} · {s.tactic}</text>
+                <text x={XS[si]} y={36} textAnchor="middle" className="fill-fg text-[13.5px] font-semibold">{s.name}</text>
+                <text x={XS[si]} y={53} textAnchor="middle" className="fill-fg-3 text-[11.5px]">{s.plain}</text>
+                <text x={XS[si]} y={H - 12} textAnchor="middle" className="text-[11.5px] font-medium" style={{ fill: !st.reached ? "var(--fg-3)" : st.through ? "var(--data-high)" : "var(--data-veyl)" }}>
                   {!st.reached ? "Nobody got here" : st.through ? `${n(st.through)} got past your firewall` : "All stopped"}
                 </text>
               </g>

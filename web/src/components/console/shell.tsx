@@ -21,8 +21,8 @@ type Section = { label: string; short: string; icon: typeof Dashboard; tabs: Tab
 export const SECTIONS: Section[] = [
   { label: "Overview", short: "Overview", icon: Dashboard, tabs: [{ href: "", label: "Summary", key: "o" }, { href: "/traffic", label: "Traffic", key: "t" }, { href: "/delta", label: "Protection Delta", key: "d" }] },
   { label: "Live Activity", short: "Live", icon: Activity, tabs: [{ href: "/live", label: "Live Activity", key: "l" }] },
-  { label: "Incidents", short: "Incidents", icon: Flame, tabs: [{ href: "/incidents", label: "Incidents", key: "i" }, { href: "/killchain", label: "Kill chain", key: "c" }] },
-  { label: "Response", short: "Response", icon: ShieldCheck, tabs: [{ href: "/mitigations", label: "Mode", key: "m" }, { href: "/shadow", label: "Test results", key: "s" }, { href: "/policies", label: "Setup", key: "p" }, { href: "/decoys", label: "Decoys", key: "y" }] },
+  { label: "Incidents", short: "Incidents", icon: Flame, tabs: [{ href: "/incidents", label: "All incidents", key: "i" }, { href: "/killchain", label: "Kill chain", key: "c" }] },
+  { label: "Response", short: "Response", icon: ShieldCheck, tabs: [{ href: "/mitigations", label: "Protection mode", key: "m" }, { href: "/shadow", label: "Test results", key: "s" }, { href: "/policies", label: "Protection setup", key: "p" }, { href: "/decoys", label: "Decoys", key: "y" }] },
   { label: "Settings", short: "Settings", icon: Settings, tabs: [{ href: "/settings", label: "General", key: "," }, { href: "/projects", label: "Projects", key: "j" }, { href: "/health", label: "Health", key: "h" }, { href: "/audit", label: "Audit log", key: "a" }, { href: "/billing", label: "Usage", key: "b" }] },
 ];
 const ALL_TABS = SECTIONS.flatMap((s) => s.tabs.map((t) => ({ ...t, icon: s.icon, label: s.tabs.length > 1 ? `${s.label} · ${t.label}` : t.label })));
@@ -123,15 +123,32 @@ export function Shell({ children }: { children: ReactNode }) {
       <ul className={cx("space-y-1", sidebarCollapsed && "lg:space-y-0.5")}>
         {SECTIONS.map((s) => {
           const active = s.tabs.some((t) => tabActive(t.href, rel));
+          const nested = s.tabs.length > 1;
           const Icon = s.icon;
           return (
             <li key={s.label}>
-              <Link href={c.base + s.tabs[0].href} title={sidebarCollapsed ? s.label : undefined} aria-current={active ? "page" : undefined} className={cx("relative flex h-9 items-center gap-2.5 rounded-md px-3 text-[13px] transition-colors", active ? "bg-accent-soft font-medium text-fg" : "text-fg-2 hover:bg-accent-soft hover:text-fg", sidebarCollapsed && "lg:h-8 lg:justify-center lg:px-0")}>
+              <Link href={c.base + s.tabs[0].href} title={sidebarCollapsed ? s.label : undefined} aria-current={active && !nested ? "page" : undefined} className={cx("relative flex h-9 items-center gap-2.5 rounded-md px-3 text-[13px] transition-colors", active ? cx("font-medium text-fg", !nested && "bg-accent-soft", sidebarCollapsed && "lg:bg-accent-soft") : "text-fg-2 hover:bg-accent-soft hover:text-fg", sidebarCollapsed && "lg:h-8 lg:justify-center lg:px-0")}>
                 <Icon className="size-4 shrink-0" strokeWidth={1.8} />
                 <span className={sidebarCollapsed ? "lg:sr-only" : undefined}>{s.label}</span>
                 {s.label === "Response" && c.mitigations.some((m) => m.status === "proposed") && <span className={cx("ml-auto size-1.5 rounded-full bg-ember", sidebarCollapsed && "lg:absolute lg:top-1 lg:right-1")} aria-label="pending approvals" />}
                 {s.label === "Incidents" && open > 0 && <span className={cx("ml-auto text-[11px] tabular text-fg-3", sidebarCollapsed && "lg:sr-only")}>{open}</span>}
               </Link>
+              {/* Every page in the section, so nothing hides behind a tab. Hidden when the sidebar is collapsed. */}
+              {nested && (
+                <ul className={cx("relative mt-0.5 mb-1 ml-[21px] space-y-px border-l border-line pl-2.5", sidebarCollapsed && "lg:hidden")}>
+                  {s.tabs.map((t) => {
+                    const on = tabActive(t.href, rel);
+                    return (
+                      <li key={t.href} className="relative">
+                        {on && <span aria-hidden="true" className="absolute top-1.5 bottom-1.5 -left-[11px] w-px bg-fg" />}
+                        <Link href={c.base + t.href} aria-current={on ? "page" : undefined} className={cx("flex h-7 items-center rounded-md px-2 text-[12.5px] transition-colors", on ? "bg-accent-soft font-medium text-fg" : "text-fg-3 hover:bg-accent-soft hover:text-fg")}>
+                          {t.label}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </li>
           );
         })}
