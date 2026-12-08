@@ -61,10 +61,10 @@ Every other detector makes you choose: **catch attackers** or **leave real visit
 
 | | Catches attackers | Leaves normal visitors alone | Stays out of your traffic |
 |---|:---:|:---:|:---:|
-| **Veyl** | ✅ **93%** | ✅ **0 flagged** | ✅ reads logs only |
-| OWASP CRS (the rules behind most WAFs) | ⚠️ 84% | ❌ 910 flagged (32%) | ❌ proxy in front of your site |
-| CrowdSec | ❌ 27% | ✅ 0 flagged | ✅ |
-| Fail2ban | ❌ 4% | ✅ 0 flagged | ✅ |
+| **Veyl** | **93%** | **0 flagged** | reads logs only |
+| OWASP CRS (the rules behind most WAFs) | 84% | 910 flagged (32%) | proxy in front of your site |
+| CrowdSec | 27% | 0 flagged | yes |
+| Fail2ban | 4% | 0 flagged | yes |
 
 - **More attackers than the industry-standard WAF**, with **zero** normal visitors treated as attackers.
 - **Nothing in front of your site.** Veyl only reads your Vercel logs and switches on Vercel's own firewall rules. If Veyl goes down, your site doesn't notice.
@@ -197,14 +197,14 @@ Veyl only ever creates, edits or deletes rules named `veyl:*`. Your own rules ar
 
 | | Status |
 |---|---|
-| Firewall events (read) | ✅ used for all detection |
-| Firewall config (read) | ✅ rule attribution, capacity, drift |
-| Custom rules: `log` sensors | ✅ |
-| Custom rules: `deny` + persistent action (guards) | ✅ persistent actions need Pro or Enterprise |
-| Single `veyl:enforce` IP-list rule | ✅ |
-| Observability query API | ❌ requires Observability Plus |
-| Log Drains | ✅ one click, Vercel Pro, about $0.50 per million requests |
-| Rate limiting, managed rulesets, bot conditions | ❌ priced features, never enabled |
+| Firewall events (read) | used for all detection |
+| Firewall config (read) | rule attribution, capacity, drift |
+| Custom rules: `log` sensors | yes |
+| Custom rules: `deny` + persistent action (guards) | persistent actions need Pro or Enterprise |
+| Single `veyl:enforce` IP-list rule | yes |
+| Observability query API | no, requires Observability Plus |
+| Log Drains | one click, Vercel Pro, about $0.50 per million requests |
+| Rate limiting, managed rulesets, bot conditions | no, priced features, never enabled |
 
 </details>
 

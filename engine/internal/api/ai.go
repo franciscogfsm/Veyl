@@ -1,11 +1,11 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/franciscogfsm/Veyl/engine/internal/ai"
@@ -26,19 +26,19 @@ var (
 )
 
 type explanation struct {
-	Text  string    `json:"text,omitempty"`
-	Story *ai.Story `json:"story,omitempty"`
-	Model string    `json:"model"`
-	Usage ai.Usage  `json:"usage"`
-	At    time.Time `json:"at"`
+	Text   string    `json:"text,omitempty"`
+	Story  *ai.Story `json:"story,omitempty"`
+	Model  string    `json:"model"`
+	Usage  ai.Usage  `json:"usage"`
+	At     time.Time `json:"at"`
+	Cached bool      `json:"cached,omitempty"` // served from the cache: cost nothing this time
 }
 
-var (
-	// explained caches one explanation per incident state, so reopening an incident costs nothing.
-	explainedMu sync.Mutex
-	explained   = map[string]explanation{}       // tenant|incident|confidence|score|signals|model
-	aiLimit     = newLimiter(30, 15*time.Minute) // uncached explanations per tenant: caps spend on the user's key
-)
+// aiLimit caps paid (uncached) AI calls per tenant: protects the user's key from runaway spend.
+var aiLimit = newLimiter(30, 15*time.Minute)
+
+// askTTL: a repeated question is answered from the cache while the data is unchanged and recent.
+const askTTL = 10 * time.Minute
 
 func (s *Server) aiClient() *ai.Client {
 	if s.AI != nil {
@@ -68,12 +68,22 @@ func (s *Server) aiKey(tenant string) (key, model string, ok bool) {
 	return string(raw), c.Label, true
 }
 
+var errAILimit = errors.New("too many AI requests at once; try again in a minute")
+
+func aiFail(w http.ResponseWriter, err error) {
+	if errors.Is(err, errAILimit) {
+		writeErr(w, 429, err.Error())
+		return
+	}
+	writeErr(w, 502, err.Error())
+}
+
 func (s *Server) aiSettings(w http.ResponseWriter, r *http.Request, p principal) {
 	_, model, ok := s.aiKey(p.tenant)
 	if !ok {
 		model = ai.DefaultModel
 	}
-	writeJSON(w, 200, map[string]any{"configured": ok, "model": model, "defaultModel": ai.DefaultModel})
+	writeJSON(w, 200, map[string]any{"configured": ok, "model": model, "defaultModel": ai.DefaultModel, "cache": aiMem.Stats(p.tenant)})
 }
 
 // setAI stores or updates the key and model. An empty key keeps the stored one (model change only).
@@ -145,31 +155,21 @@ func (s *Server) explainIncident(w http.ResponseWriter, r *http.Request, p princ
 		writeErr(w, 409, "add an OpenRouter API key in Settings to use AI explanations")
 		return
 	}
-	// Keyed on the verdict, not on lastSeen: an active incident is not re-explained on every request.
-	ck := fmt.Sprintf("%s|%s|%s|%.0f|%d|%s", p.tenant, inc.ID, inc.Confidence, inc.Score, len(inc.Signals), model)
-	explainedMu.Lock()
-	e, hit := explained[ck]
-	explainedMu.Unlock()
-	if hit {
-		writeJSON(w, 200, e)
-		return
-	}
-	if !aiLimit.allow(p.tenant, time.Now()) {
-		writeErr(w, 429, "too many explanations at once; try again in a minute")
-		return
-	}
-	story, usage, err := s.aiClient().Explain(r.Context(), key, model, inc)
+	fresh := r.URL.Query().Get("fresh") == "1" // "Try again": write a new one (still rate limited)
+	e, _, err := aiMem.do(p.tenant, verdictKey(p.tenant, model, inc), 0, fresh, time.Now(), func() (explanation, error) {
+		if !aiLimit.allow(p.tenant, time.Now()) {
+			return explanation{}, errAILimit
+		}
+		story, usage, err := s.aiClient().Explain(r.Context(), key, model, inc)
+		if err != nil {
+			return explanation{}, err
+		}
+		return explanation{Story: &story, Model: model, Usage: usage, At: time.Now().UTC()}, nil
+	})
 	if err != nil {
-		writeErr(w, 502, err.Error())
+		aiFail(w, err)
 		return
 	}
-	e = explanation{Story: &story, Model: model, Usage: usage, At: time.Now().UTC()}
-	explainedMu.Lock()
-	if len(explained) > 5000 { // bounded: start over rather than grow
-		clear(explained)
-	}
-	explained[ck] = e
-	explainedMu.Unlock()
 	writeJSON(w, 200, e)
 }
 
@@ -188,10 +188,6 @@ func (s *Server) askAI(w http.ResponseWriter, r *http.Request, p principal) {
 		writeErr(w, 409, "add an OpenRouter API key in Settings to ask questions")
 		return
 	}
-	if !aiLimit.allow(p.tenant, time.Now()) {
-		writeErr(w, 429, "too many questions at once; try again in a minute")
-		return
-	}
 	pending := 0
 	for _, m := range s.Eng.Mit.List(p.tenant, body.Project) {
 		if m.Status == mdl.MitProposed {
@@ -199,10 +195,29 @@ func (s *Server) askAI(w http.ResponseWriter, r *http.Request, p principal) {
 		}
 	}
 	history := body.History[max(0, len(body.History)-4):] // a short memory keeps follow-ups cheap
-	text, usage, err := s.aiClient().Ask(r.Context(), key, model, ai.Digest(s.incidents(p, body.Project), pending, s.Eng.Now()), history, body.Question)
+	incs := s.incidents(p, body.Project)
+	// Same question, same conversation, same incidents: the same answer, for askTTL.
+	var fp strings.Builder
+	fmt.Fprintf(&fp, "ask|%s|%s|%s|%d|%s|", p.tenant, body.Project, model, pending, strings.ToLower(strings.Join(strings.Fields(body.Question), " ")))
+	for _, h := range history {
+		fmt.Fprintf(&fp, "%s:%s|", h.Role, h.Content)
+	}
+	for _, i := range incs {
+		fmt.Fprintf(&fp, "%s/%s/%.0f/%s;", i.ID, i.Confidence, i.Score, i.Status)
+	}
+	e, _, err := aiMem.do(p.tenant, hashKey(fp.String()), askTTL, false, time.Now(), func() (explanation, error) {
+		if !aiLimit.allow(p.tenant, time.Now()) {
+			return explanation{}, errAILimit
+		}
+		text, usage, err := s.aiClient().Ask(r.Context(), key, model, ai.Digest(incs, pending, s.Eng.Now()), history, body.Question)
+		if err != nil {
+			return explanation{}, err
+		}
+		return explanation{Text: text, Model: model, Usage: usage, At: time.Now().UTC()}, nil
+	})
 	if err != nil {
-		writeErr(w, 502, err.Error())
+		aiFail(w, err)
 		return
 	}
-	writeJSON(w, 200, explanation{Text: text, Model: model, Usage: usage, At: time.Now().UTC()})
+	writeJSON(w, 200, e)
 }

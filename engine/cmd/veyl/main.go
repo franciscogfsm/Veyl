@@ -158,10 +158,14 @@ func serve(simMode bool) error {
 	} else if err := restore(ctx, eng, srv, st, keys, lg); err != nil {
 		return err
 	}
-	statePath := ""
+	statePath, aiPath := "", ""
 	if db != nil {
 		statePath = env("VEYL_STATE_PATH", filepath.Join(filepath.Dir(env("VEYL_DB_PATH", "/data/veyl.db")), "detect-state.json"))
 		loadState(eng, statePath, lg)
+		aiPath = filepath.Join(filepath.Dir(statePath), "ai-cache.json")
+		if err := srv.LoadAICache(aiPath); err != nil {
+			lg.Warn("ai cache, starting empty", "err", err)
+		}
 		go func() {
 			t := time.NewTicker(time.Minute)
 			defer t.Stop()
@@ -171,6 +175,9 @@ func serve(simMode bool) error {
 					return
 				case <-t.C:
 					saveState(eng, statePath, lg)
+					if err := srv.SaveAICache(aiPath); err != nil {
+						lg.Error("save ai cache", "err", err)
+					}
 				}
 			}
 		}()
@@ -225,6 +232,9 @@ func serve(simMode bool) error {
 	}
 	if statePath != "" {
 		saveState(eng, statePath, lg)
+		if err := srv.SaveAICache(aiPath); err != nil {
+			lg.Error("save ai cache", "err", err)
+		}
 	}
 	return nil
 }

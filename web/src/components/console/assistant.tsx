@@ -11,8 +11,9 @@ import type { Incident } from "@/lib/types";
 
 /* The AI explains and answers; it never blocks or unblocks. Its key lives encrypted in the engine. */
 
-type AIConfig = { configured: boolean; model: string; defaultModel: string };
-type Answer = { text: string; model: string; usage: { promptTokens: number; completionTokens: number; cost: number } };
+type CacheStats = { calls: number; hits: number; spent: number; saved: number; tokensOut: number };
+type AIConfig = { configured: boolean; model: string; defaultModel: string; cache?: CacheStats };
+type Answer = { text: string; model: string; cached?: boolean; usage: { promptTokens: number; completionTokens: number; cost: number } };
 
 // One shared copy of the AI settings, so the chat, the incident panel and Settings agree.
 type ConfigState = { config?: AIConfig; error?: string };
@@ -43,7 +44,8 @@ function useAIConfig(live: boolean) {
 }
 
 const tokenCount = ({ promptTokens, completionTokens }: Answer["usage"]) => `${(promptTokens + completionTokens).toLocaleString("en-US")} tokens`;
-const cost = (a: Answer) => `${tokenCount(a.usage)}${a.usage.cost ? ` · $${a.usage.cost < 0.001 ? a.usage.cost.toFixed(5) : a.usage.cost.toFixed(4)}` : ""}`;
+const usd = (v: number) => `$${v < 0.001 ? v.toFixed(5) : v.toFixed(4)}`;
+const cost = (a: Answer) => (a.cached ? "Saved answer · no cost" : `${tokenCount(a.usage)}${a.usage.cost ? ` · ${usd(a.usage.cost)}` : ""}`);
 
 /** Model text: section headings, **bold**, and [[inc_…]] / [[approvals]] / [[settings]] turned into buttons. Words fade in. */
 function AIText({ text, onNavigate }: { text: string; onNavigate?: () => void }) {
@@ -97,7 +99,7 @@ function Thinking({ label }: { label: string }) {
 }
 
 type Story = { headline: string; happened: string; who: string; exposed: string; next?: string };
-type Explained = { story: Story; model: string; usage: Answer["usage"] };
+type Explained = { story: Story; model: string; cached?: boolean; usage: Answer["usage"] };
 
 type StoryState = { status: "loading" } | { status: "ready"; result: Explained } | { status: "error"; message: string };
 // Keep the explanation and any pending request across incident page mounts in this tab.
@@ -119,7 +121,7 @@ function loadStory(key: string, id: string, retry = false) {
   if (cached?.status === "loading" || (cached && !retry)) return;
 
   publishStory(key, { status: "loading" });
-  void api<Explained>(`/api/v1/incidents/${id}/explain`, { method: "POST" }).then(
+  void api<Explained>(`/api/v1/incidents/${id}/explain${retry ? "?fresh=1" : ""}`, { method: "POST" }).then(
     (result) => publishStory(key, { status: "ready", result }),
     (error) => publishStory(key, { status: "error", message: error instanceof Error ? error.message : String(error) }),
   );
@@ -144,7 +146,8 @@ export function IncidentStory({ inc }: { inc: Incident }) {
   const { config: cfg } = useAIConfig(live);
   const ready = live && !!cfg?.configured;
   const { id } = inc;
-  const storyKey = JSON.stringify([inc.tenantId, inc.projectId, id, inc.confidence, Math.round(inc.score), inc.signals.length, cfg?.model]);
+  // Same inputs as the engine's cache key: counts and score changes don't trigger a new request.
+  const storyKey = JSON.stringify([inc.tenantId, inc.projectId, id, inc.confidence, inc.delta, inc.recommendMitigation, inc.label ?? "", inc.signals.map((x) => x.id).sort().join(), Object.keys(inc.families).filter((f) => inc.families[f] > 0).sort().join(), inc.origin?.network ?? "", cfg?.model]);
   const state = useSyncExternalStore(subscribeToStories, () => storyStates.get(storyKey), () => undefined);
   useEffect(() => { if (ready) loadStory(storyKey, id); }, [ready, storyKey, id]);
   const loading = ready && (!state || state.status === "loading");
@@ -191,7 +194,7 @@ export function IncidentStory({ inc }: { inc: Incident }) {
                 </motion.div>
               ))}
             </div>
-            {res && <p className="mt-3 text-[11px] text-fg-3">Written by {res.model} from Veyl&apos;s evidence · {tokenCount(res.usage)} · It explains the verdict and never changes it.</p>}
+            {res && <p className="mt-3 text-[11px] text-fg-3">Written by {res.model} from Veyl&apos;s evidence · {res.cached ? <span className="text-veyl">saved answer, no cost</span> : tokenCount(res.usage)} · It explains the verdict and never changes it.</p>}
           </motion.div>
         ) : null}
       </AnimatePresence>
@@ -360,6 +363,29 @@ const models = [
   ["google/gemini-2.5-flash-lite", "Gemini 2.5 Flash Lite"],
 ];
 
+/** What the answer cache saved: answers reused instead of paid for again. */
+function CacheSavings({ s }: { s: CacheStats }) {
+  const total = s.calls + s.hits;
+  const pct = Math.round((s.hits / total) * 100);
+  return (
+    <div className="rounded-xl p-3 ring-1 ring-line-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-[12px] text-fg-3">Answer cache</p>
+        <p className="text-[12px] text-fg-3"><b className="text-[15px] font-semibold text-fg tabular-nums">{pct}%</b> reused</p>
+      </div>
+      <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-[var(--line)]" aria-hidden="true">
+        <span className="bg-veyl" style={{ width: `${pct}%` }} />
+      </div>
+      <p className="mt-2 text-[12px] text-fg-2">
+        {s.hits.toLocaleString("en-US")} answers reused, {s.calls.toLocaleString("en-US")} paid for
+        {s.saved > 0 && <> · saved {usd(s.saved)}</>}
+        {s.tokensOut > 0 && <> · {s.tokensOut.toLocaleString("en-US")} tokens not sent</>}
+      </p>
+      <p className="mt-1 text-[11.5px] text-fg-3">An incident is only explained again when its verdict changes, not when the attacker sends more of the same. Kept across restarts.</p>
+    </div>
+  );
+}
+
 /** Settings panel: the tenant's OpenRouter key and model. The key is write-only from here. */
 export function AISettings() {
   const c = useConsole();
@@ -413,6 +439,7 @@ export function AISettings() {
             {cfg?.configured && <Button variant="ghost" disabled={busy} onClick={remove}>Remove key</Button>}
             <Button variant="primary" disabled={busy || (!key && !cfg?.configured)} onClick={save}>{busy ? "Checking…" : cfg?.configured && !key ? "Save model" : "Save key"}</Button>
           </div>
+          {cfg?.configured && cfg.cache && cfg.cache.calls + cfg.cache.hits > 0 && <CacheSavings s={cfg.cache} />}
           <p className="text-[11.5px] leading-relaxed text-fg-3">Sent to OpenRouter: incident evidence, request paths without query strings and user agents. Never sent: source IPs, request bodies, cookies or credentials. The AI can&apos;t block or unblock anything.</p>
         </div>
       )}

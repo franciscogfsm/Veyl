@@ -1142,6 +1142,7 @@ func (s *Server) eraseTenant(w http.ResponseWriter, r *http.Request, p principal
 		writeErr(w, 500, "storage error")
 		return
 	}
+	aiMem.Purge(p.tenant)
 	s.auditLog(p, "", "tenant.erased", nil)
 	writeJSON(w, 200, map[string]string{"erased": p.tenant})
 }
