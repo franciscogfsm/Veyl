@@ -88,6 +88,7 @@ func init() {
 	for _, s := range webShells {
 		shellNames[s] = true
 	}
+	cveProbes = append(cveProbes, vpatchProbes...) // curated first: the loop takes the first match
 	for _, f := range append(append([]fileSig(nil), restrictedFiles...), extraFiles...) {
 		files[key(f.entry, 3)] = append(files[key(f.entry, 3)], f)
 	}
@@ -128,6 +129,9 @@ func Match(r sensor.Request, trap string) Hit {
 		take("protocol_abuse", "web cache deception (static suffix on a dynamic path)")
 	} else if strings.Contains(raw, "%00") || strings.ContainsRune(path, 0) {
 		take("protocol_abuse", "null byte (extension confusion)")
+	}
+	if h, ok := intelHit(raw, full, true); ok {
+		take(h.Family, h.Name)
 	}
 	for _, c := range cveMarkers {
 		if strings.Contains(raw, c.all[0]) || strings.Contains(full, c.all[0]) {
@@ -177,6 +181,9 @@ func Match(r sensor.Request, trap string) Hit {
 	if r.Status != 0 && r.Status < 400 {
 		return best
 	}
+	if h, ok := intelHit(raw, full, false); ok {
+		take(h.Family, h.Name)
+	}
 	for _, c := range cveProbes {
 		if containsAll(raw, c.all) || containsAll(full, c.all) {
 			take("cve_exploit", c.name)
@@ -203,6 +210,10 @@ func Match(r sensor.Request, trap string) Hit {
 				take(f.family, f.entry)
 			}
 		}
+	}
+	// prod.env, backend.env: environment files under any name (the list anchors only names that start with .env).
+	if last := path[strings.LastIndexByte(path, '/')+1:]; len(last) > 4 && strings.HasSuffix(last, ".env") {
+		take("secrets", "environment file ("+clip(last, 40)+")")
 	}
 	for _, s := range dumpSuffixes {
 		if strings.HasSuffix(path, s) {

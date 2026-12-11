@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "version": "2026.12.11",
+  "rules": [
+    {
+      "id": "CVE-2026-142748",
+      "title": "NemesIIS ASP.NET compiler-directive injection (IIS / .NET Framework)",
+      "family": "cve_exploit",
+      "note": "Targets IIS with ASP.NET on .NET Framework. Vercel does not run IIS, so on Vercel this is scanner intent, not a working exploit. Indicators are CERT-EU hunting leads: encoded line separators, cookieless tokens and multi-dot traversal, each on an ASP.NET extension.",
+      "match": [[".aspx", ".asmx", ".ashx", ".axd"], ["%e2%80%a8", "%e2%80%a9", " ", " ", "/(x(", "/(a(", "/(f(", "/(s(", "/.../", "\\...\\"]],
+      "refs": ["https://cert.europa.eu/publications/security-advisories/2026-024", "https://www.elastic.co/security-labs/threat-command/nemesiis-iis2bleed-detection"],
+      "hit": [
+        {"path": "/aspnet_client/system_web/default.aspx/%E2%80%A8x", "status": 404},
+        {"path": "/(X(A))/default.aspx", "status": 404},
+        {"path": "/a/.../b/default.aspx", "status": 404}
+      ],
+      "miss": [
+        {"path": "/default.aspx", "status": 404},
+        {"path": "/docs/%E2%80%A8", "status": 404},
+        {"path": "/(X(A))/default.aspx", "status": 200}
+      ]
+    },
+    {
+      "id": "CVE-2026-145705",
+      "title": "iis2bleed HTTP.sys short-name staging request (IIS)",
+      "family": "cve_exploit",
+      "note": "The memory read itself is a malformed Range header over HTTP/2 or HTTP/3. Log Drains carry neither headers nor the HTTP version, so only the 8.3 short-name staging request is visible. Vercel does not run HTTP.sys.",
+      "match": [["web~1.con"]],
+      "refs": ["https://cert.europa.eu/publications/security-advisories/2026-024", "https://www.elastic.co/security-labs/threat-command/nemesiis-iis2bleed-detection"],
+      "hit": [{"path": "/WEB~1.CON", "status": 404}],
+      "miss": [{"path": "/blog/~1", "status": 404}, {"path": "/web.config.html", "status": 404}]
+    },
+    {
+      "id": "VEYL-IIS-SHORTNAME",
+      "title": "IIS 8.3 short-name (tilde) enumeration",
+      "family": "cve_exploit",
+      "note": "The wildcard probe scanners use to enumerate IIS short names, the first step of iis2bleed. No browser sends a wildcard next to ~1.",
+      "match": [["*~1"]],
+      "refs": ["https://cert.europa.eu/publications/security-advisories/2026-024"],
+      "hit": [{"path": "/*~1*/a.aspx", "status": 404}, {"path": "/%2A~1%2A/.aspx", "status": 404}],
+      "miss": [{"path": "/~1/notes", "status": 404}]
+    },
+    {
+      "id": "CVE-2026-96889",
+      "title": "Next.js image optimizer fed an SVG (sharp memory-corruption RCE)",
+      "family": "cve_exploit",
+      "note": "next/image never routes an SVG through the optimizer unless dangerouslyAllowSVG is on, and then the optimizer serves it, so a refused SVG request is a probe. Sites that allow SVG are not flagged for their own images.",
+      "match": [["/_next/image"], ["url="], [".svg"]],
+      "refs": ["https://github.com/vercel/next.js/security/advisories/GHSA-2464-fhr4-w9xw"],
+      "hit": [{"path": "/_next/image?url=%2Fuploads%2Fp.svg&w=640&q=75", "status": 400}],
+      "miss": [
+        {"path": "/_next/image?url=%2Flogo.svg&w=64&q=75", "status": 200},
+        {"path": "/_next/image?url=%2Fhero.png&w=640&q=75", "status": 400}
+      ]
+    },
+    {
+      "id": "CVE-2026-96889",
+      "title": "Next.js image optimizer fed an inline SVG data URL",
+      "family": "cve_exploit",
+      "note": "next/image never sends data: URLs to the optimizer; it serves them unoptimized.",
+      "match": [["/_next/image"], ["url=data:image/svg"]],
+      "served": true,
+      "refs": ["https://github.com/vercel/next.js/security/advisories/GHSA-2464-fhr4-w9xw"],
+      "hit": [{"path": "/_next/image?w=64&url=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2Zz4%3D", "status": 400}],
+      "miss": [{"path": "/_next/image?url=%2Fdata%2Fimage.png&w=64&q=75", "status": 200}]
+    },
+    {
+      "id": "CVE-2026-136716",
+      "title": "Drupal exposed installer takeover",
+      "family": "cve_exploit",
+      "note": "CISA KEV. A Vercel site that is not Drupal never serves /core/install.php.",
+      "match": [["/core/install.php"]],
+      "refs": ["https://www.cisa.gov/known-exploited-vulnerabilities-catalog"],
+      "hit": [{"path": "/core/install.php?rewrite=ok", "status": 404}],
+      "miss": [{"path": "/docs/core/install", "status": 404}]
+    }
+  ]
+}

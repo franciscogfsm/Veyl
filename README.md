@@ -25,6 +25,7 @@
       <td align="center"><h2>0</h2><sub>normal visitors<br/>treated as attackers</sub></td>
       <td align="center"><h2>256 MB</h2><sub>RAM cap<br/>for the engine</sub></td>
       <td align="center"><h2>0 hops</h2><sub>in your request path<br/>if Veyl dies, your site doesn't notice</sub></td>
+      <td align="center"><h2>238</h2><sub>CVE exploits recognised<br/>2026 ones included</sub></td>
     </tr>
   </table>
 
@@ -41,6 +42,7 @@
     <a href="#veyl-in-30-seconds">In 30 seconds</a> ·
     <a href="#ask-it-anything-optional-ai">AI</a> ·
     <a href="#head-to-head">Head to head</a> ·
+    <a href="#threat-intel-that-keeps-up">Threat intel</a> ·
     <a href="#runs-on-almost-nothing">Runs on almost nothing</a> ·
     <a href="#why-veyl">Why Veyl</a> ·
     <a href="#how-it-works">How it works</a> ·
@@ -69,6 +71,7 @@ Every other detector makes you choose: **catch attackers** or **leave real visit
 - **More attackers than the industry-standard WAF**, with **zero** normal visitors treated as attackers.
 - **Nothing in front of your site.** Veyl only reads your Vercel logs and switches on Vercel's own firewall rules. If Veyl goes down, your site doesn't notice.
 - **It sees the whole attack, not one request.** It follows an AI agent as it probes, gets blocked and changes tactics, and it shows you the proof in plain words.
+- **It knows the exploits that are going around right now.** It has 1,666 attack signatures, 238 of them for specific CVEs, including NemesIIS, iis2bleed and the 2026 Next.js image-optimizer RCE. Against CrowdSec's own virtual patches it recognises 151 of the 207 exploit requests that leave a trace in the logs, with zero normal visitors flagged. [How ↓](#threat-intel-that-keeps-up)
 - **It runs on a 1 GB VM**, with the engine capped at 256 MB of RAM. The only things it needs from Vercel are a Log Drain and the firewall API.
 
 Same 167,662 modeled requests for every tool, using each tool's real rule files. [Full results ↓](#head-to-head)
@@ -135,11 +138,25 @@ The same 167,662 modeled requests (2,839 normal visitors, 997 attackers includin
 | CrowdSec | 27% | 57% | 0 | No |
 | Fail2ban | 4% | 19% | 0 | No |
 
-**Veyl beats the industry-standard WAF while flagging zero normal visitors.** At its gentlest setting, CRS blocked 1 in 8 normal visitors: people searching for words like "select", OAuth callbacks and office networks. CrowdSec and Fail2ban never touch a normal visitor, but they miss most attackers.
+**With its recommended guards, Veyl stops more attackers than the industry-standard WAF while flagging zero normal visitors.** Out of the box it is level with CRS at paranoia 1 (82% against 83%), stops more attack requests (64% against 56%), and never flags a normal visitor. At its gentlest setting, CRS blocked 1 in 8 normal visitors: people searching for words like "select", OAuth callbacks and office networks. CrowdSec and Fail2ban never touch a normal visitor, but they miss most attackers.
 
 **What are recommended guards?** Veyl watches your traffic in Shadow Mode. When enough confirmed attackers use the same trick (secret files, backups, SQL injection, path traversal), it suggests a guard. A guard is a native Vercel rule that refuses that kind of request on the very first try, so even a hit-and-run bot gets nothing. You turn each one on with a single click under *Response → Setup*. Out of the box, only the secret-files guard is on.
 
 The only normal requests a guard refused were single requests for `/.env`, `/.git/config` or `/backup.zip` from people following spam links: 51 requests across 2,839 visitors. Those files should never be served anyway, and nobody was banned from the site. Every visitor here is a model, not real traffic. Reproduce it with [engine/tools/compare](engine/tools/compare/README.md).
+
+### Threat intel that keeps up
+
+New exploits arrive weekly. Veyl's job is to recognise them in your logs on day one, without treating your own routes as attacks.
+
+| | |
+|---|---|
+| **Signatures** | 1,666 in total: 238 CVE exploits, 343 product and admin panels, 589 secret and source files, 206 web shells, 177 attack-tool and AI-agent user agents, 23 injection grammars. Sources: OWASP CRS, CrowdSec, Sigma, CISA KEV, ThreatDefence and Veyl's own |
+| **Measured, not claimed** | `sh scripts/coverage.sh` replays CrowdSec's 244 virtual patches through the real detector. Veyl recognises **151 of the 207** exploit requests that leave a trace in the logs, up from 61, and still flags **0** of 2,839 normal visitors across 728,518 requests |
+| **New CVEs fast** | A CVE rule is one JSON entry in [`intel.json`](engine/internal/sigs/intel.json) with its advisory link and its own test requests. The build refuses a rule that has no tests. `gen_vpatch.py` turns CrowdSec's virtual patches into rules automatically and keeps only endpoints unique to one product |
+| **Fresh in this release** | NemesIIS (CVE-2026-142748), iis2bleed (CVE-2026-145705), Next.js image-optimizer SVG RCE (CVE-2026-96889), Drupal installer takeover (CVE-2026-136716), Cisco SD-WAN, FortiWeb, FortiSandbox, Ivanti EPMM, MLflow, Flowise, Plex and 60+ more |
+| **No false alarms by design** | A product's exploit path counts only when your site did **not** serve it, so a site that really runs that product is never flagged for its own routes. Generic names such as `/api/query` or `/login.php` are left out on purpose |
+
+Veyl is honest about what logs cannot show. Exploits carried in POST bodies (React2Shell, for example), request smuggling and header-only cache poisoning are invisible to any log-based tool. [docs/threat-coverage.md](docs/threat-coverage.md) lists, CVE by CVE, what Veyl **detects**, what it **prevents** through a native Vercel rule, and what it **cannot see**.
 
 ## Runs on almost nothing
 
@@ -157,6 +174,7 @@ The only normal requests a guard refused were single requests for `/.env`, `/.gi
 
 - **Off-path by design.** No proxy, middleware, DNS change or SDK. Your traffic never reaches Veyl.
 - **Detects attacks, not AI.** Veyl never blocks a user agent or a fingerprint. ChatGPT, Claude, Googlebot and your customers keep working.
+- **Current threat intel.** 238 CVE exploit signatures, refreshed from CrowdSec virtual patches and official advisories, each one tested against a request it must catch and one it must leave alone.
 - **Protection Delta.** See exactly what Veyl caught that your firewall missed. Threats Vercel already stopped are never counted as Veyl's.
 - **Attack Replay.** Scrub through an attack exactly as far as the evidence goes, without invented timestamps.
 - **Shadow Mode first.** Every decision is recorded and explained before anything is enforced.
@@ -384,6 +402,7 @@ Found a vulnerability? Please report it privately through GitHub's private vulne
 
 - **How Veyl works**, served at `/docs`: architecture, telemetry, sensors, detection, Shadow Mode, enforcement, self-hosting and the engine API
 - [Research notes](docs/research.md): what the Vercel Firewall API does and doesn't expose
+- [Threat coverage](docs/threat-coverage.md): which recent CVEs Veyl detects, prevents or cannot see, and how to add a CVE rule
 - [Benchmark results](docs/benchmarks/RESULTS.md)
 - [Scenario suite](docs/benchmarks/SCENARIOS.md)
 - [Deploying on a VPS](deploy/vps.md)

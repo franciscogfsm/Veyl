@@ -29,6 +29,7 @@ import (
 	"github.com/franciscogfsm/Veyl/engine/internal/engine"
 	"github.com/franciscogfsm/Veyl/engine/internal/model"
 	"github.com/franciscogfsm/Veyl/engine/internal/oauth"
+	"github.com/franciscogfsm/Veyl/engine/internal/sigs"
 	"github.com/franciscogfsm/Veyl/engine/internal/sim"
 	"github.com/franciscogfsm/Veyl/engine/internal/store"
 	"github.com/franciscogfsm/Veyl/engine/internal/vercel"
@@ -93,6 +94,7 @@ func main() {
 func serve(simMode bool) error {
 	lg := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(lg)
+	lg.Info("threat intel loaded", "version", sigs.IntelVersion)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

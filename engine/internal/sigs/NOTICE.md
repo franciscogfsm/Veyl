@@ -7,6 +7,7 @@ the same sources. Every list was filtered for false positives against the realit
 | Source | What Veyl uses | License |
 |---|---|---|
 | [CrowdSec sec-lists](https://github.com/crowdsecurity/sec-lists) `web/` | technology_probing, admin_interfaces, backdoors, sensitive_data, bad_user_agents (offensive subset), trendy_cves | MIT |
+| [CrowdSec hub](https://github.com/crowdsecurity/hub) `appsec-rules/crowdsecurity/vpatch-*` | Product-unique exploit endpoints from virtual patches (`vpatch_gen.go`, via `gen_vpatch.py`); body, header and cookie conditions are dropped because drains do not carry them | MIT |
 | [OWASP Core Rule Set](https://github.com/coreruleset/coreruleset) `rules/*.data` | restricted-files, ai-critical-artifacts, scanners-user-agents (v3.3), ssrf | Apache-2.0 |
 | [SigmaHQ](https://github.com/SigmaHQ/sigma) `rules/web`, `rules-emerging-threats` | CVE exploit URIs and the "Hack Tool User Agent" list | Detection Rule License 1.1 |
 | [ThreatDefence agentic-attack-detections](https://github.com/ThreatDefence/agentic-attack-detections) | AI pentest framework user agents and probe markers (`waf/signatures.yaml`, `feeds/user_agents.txt`, the `user_agent` and `uri_string` rows of `iocs/indicators.csv`, ARTEX Suricata rules). Request headers, C2 server paths and agent CLI user agents are left out: the drain has no headers, C2 paths are the attacker's own server, and people use agent CLIs for real work | MIT |
@@ -16,6 +17,10 @@ the same sources. Every list was filtered for false positives against the realit
 Download the files into a directory (`cs_*` from CrowdSec `web/`, `crs_*` from CRS `rules/`,
 `sigma.json` built from the Sigma web rules), then run
 `python -E -P gen.py <dir> lists_gen.go`, `gofmt -w lists_gen.go`, and the reality suite.
+
+`vpatch_gen.go`: sparse-clone `crowdsecurity/hub` (`appsec-rules/crowdsecurity`), then
+`python -E -P gen_vpatch.py <hub>/appsec-rules/crowdsecurity vpatch_gen.go` (needs PyYAML),
+`go test ./internal/sigs` (every probe must fire unserved and stay quiet served) and the reality suite.
 
 ## License texts
 

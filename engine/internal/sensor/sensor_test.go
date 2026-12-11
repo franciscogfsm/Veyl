@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/franciscogfsm/Veyl/engine/internal/vercel"
 )
 
 // The payload sensor must catch what AI pentest agents send and stay quiet on ordinary values.
@@ -93,5 +95,29 @@ func TestHobbyKeepsHeaderGroups(t *testing.T) {
 		if strings.Contains(d, "header") {
 			t.Errorf("header group dropped on Hobby: %s", d)
 		}
+	}
+}
+
+// CVE-2025-29927: the bypass rides in x-middleware-subrequest, which Log Drains do not carry. The
+// log rule and the guard are what see it, so both must keep the header condition.
+func TestMiddlewareSubrequestRule(t *testing.T) {
+	f, ok := Get("framework_probe")
+	if !ok || !f.Promotable || f.DrainOnly {
+		t.Fatal("framework_probe must be a promotable Vercel rule family")
+	}
+	has := func(groups []vercel.ConditionGroup) bool {
+		for _, g := range groups {
+			if len(g.Conditions) > 0 && g.Conditions[0].Type == "header" && g.Conditions[0].Key == "x-middleware-subrequest" && g.Conditions[0].Op == "ex" {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(f.Groups) {
+		t.Fatal("log rule lost the x-middleware-subrequest condition")
+	}
+	g := GuardRule(f, GuardRequestOnly, true, []string{"203.0.113.7"})
+	if !has(g.ConditionGroup) || g.Action.Mitigate == nil || g.Action.Mitigate.Action != "deny" {
+		t.Fatalf("guard does not deny x-middleware-subrequest: %+v", g)
 	}
 }
